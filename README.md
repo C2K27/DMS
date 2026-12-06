@@ -1,4 +1,5 @@
 # DMS
+<img width="2400" height="1792" alt="3492" src="https://github.com/user-attachments/assets/a40f0f27-fba8-4258-b744-7da764ba79c3" />
 
 Offline-first Android security vault with hardware-backed encryption, local threat monitoring, and cryptographic erasure.
 
