@@ -1,0 +1,14 @@
+DMS is a 100% offline, open-source Android security application combining a hardware-backed encrypted vault, automatic file metadata scrubbing, local threat signal monitoring, and configurable inactivity protection timers.
+
+Key capabilities:
+- Encrypted Vault: Protects copies of photos, videos, documents, and files using per-file AES-256-GCM keys wrapped by AndroidKeyStore (StrongBox/TEE when available) with BiometricPrompt and salted PBKDF2 PIN authentication.
+- Automatic Metadata Stripping: Strips EXIF, GPS coordinates, camera tags, timestamps, and document author metadata before encryption and randomizes internal vault filenames.
+- Offline Signal Monitoring & Risk Assessment: Evaluates airplane mode duration thresholds, USB data/computer connections (ignoring ordinary wall charging), USB debugging changes, and unexpected restarts locally without network access.
+- Protection Timers & Emergency Panic Control: Supports reversible Level 1 lockdown (lock vault, zero RAM session keys, clear clipboard and temporary cache) and confirmed Level 2A cryptographic vault key erasure.
+- Portable .dmsvault Backups: Exports AES-256-GCM encrypted backup containers via Storage Access Framework to local storage or USB OTG drives, with SHA-256 integrity checks, non-destructive restoration testing, and 24-word/hex recovery keys.
+- Simulation & Testing Mode: Safely tests risk scoring and policy rules in a dry-run sandbox without modifying real vault data.
+
+Privacy & compliance:
+- Zero internet permission, zero accounts, zero analytics, and zero proprietary Google Play Services or Firebase SDKs.
+- Local encrypted audit logs store generic event codes and UTC timestamps only.
+- Optional Device Admin / Device Owner controls are strictly separated from standard vault erasure.

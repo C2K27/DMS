@@ -1,0 +1,4 @@
+Initial release of DMS (io.github.c2k27.dms):
+- 100% offline AndroidKeyStore AES-256-GCM encrypted vault with automatic metadata scrubbing
+- Local signal monitoring, risk correlation, policy rules, and inactivity protection timers
+- Portable .dmsvault container export/verification and isolated Simulation Mode

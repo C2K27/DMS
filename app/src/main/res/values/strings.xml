@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">DMS</string>
+    <string name="device_admin_label">DMS Local Security Controller</string>
+    <string name="device_admin_description">Optional privilege allowing DMS to immediately lock the device screen during emergency panic protection, or perform an explicitly authorized factory reset only when provisioned and confirmed.</string>
+    <string name="notification_channel_monitor_name">Offline Security Monitor</string>
+    <string name="notification_channel_monitor_desc">Persistent low-priority status notification for offline security signal monitoring.</string>
+    <string name="notification_channel_alerts_name">Security Alerts</string>
+    <string name="notification_channel_alerts_desc">Local security posture alerts and policy execution notices.</string>
+    <string name="notification_monitor_title">DMS Monitor Armed</string>
+    <string name="notification_monitor_body">Offline signal evaluation active. Zero network traffic.</string>
+    <string name="nav_dashboard">Dashboard</string>
+    <string name="nav_vault">Vault</string>
+    <string name="nav_monitoring">Monitoring</string>
+    <string name="nav_timers">Timers</string>
+    <string name="menu_backup_recovery">Backup &amp; Recovery</string>
+    <string name="menu_simulation">Simulation &amp; Testing</string>
+    <string name="menu_settings">Settings &amp; Limitations</string>
+    <string name="cd_dms_logo">DMS ghost security emblem</string>
+    <string name="cd_overflow_menu">More security tools</string>
+    <string name="cd_navigate_back">Navigate back</string>
+</resources>

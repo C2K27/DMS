@@ -1,0 +1,6 @@
+{
+  "name": "DMS",
+  "description": "Offline cryptographic vault, local threat monitoring, and Dead Man's Switch protection engine for Android.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
