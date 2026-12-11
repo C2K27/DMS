@@ -138,11 +138,39 @@ class PolicyEngine {
                 attentionReason = "OS restricted background execution; monitoring reliability reduced"
             }
 
+            SignalType.BADUSB_COMPOSITE_SPOOF,
+            SignalType.BADUSB_UNTRUSTED_HID,
+            SignalType.BADUSB_INJECTION_BURST -> {
+                if (config.badUsbGuardEnabled) {
+                    if (config.badUsbAutoLockEnabled) {
+                        actions.add(PolicyAction.LOCK_VAULT)
+                        actions.add(PolicyAction.INVALIDATE_SESSIONS)
+                        actions.add(PolicyAction.REQUIRE_FRESH_AUTH)
+                        actions.add(PolicyAction.CLEAR_CLIPBOARD_AND_TEMP)
+                        actions.add(PolicyAction.HIDE_SENSITIVE_PREVIEWS)
+                    }
+                    actions.add(PolicyAction.GENERATE_LOCAL_ALERT)
+                    attention = true
+                    attentionReason = when (event.type) {
+                        SignalType.BADUSB_COMPOSITE_SPOOF -> "Spoofed USB audio + HID keyboard accessory detected"
+                        SignalType.BADUSB_INJECTION_BURST -> "Automated hardware keystroke injection burst blocked"
+                        else -> "Untrusted external hardware keyboard attached"
+                    }
+                }
+            }
+
             else -> Unit
         }
 
+        val isBadUsbEvent = event.type == SignalType.BADUSB_COMPOSITE_SPOOF ||
+            event.type == SignalType.BADUSB_UNTRUSTED_HID ||
+            event.type == SignalType.BADUSB_INJECTION_BURST
+
         // 3. Risk-level escalation rules (for correlated multi-signal threats)
-        if (risk.level == RiskLevel.HIGH && event.type != SignalType.INACTIVITY_ERASE_EXPIRED) {
+        if (risk.level == RiskLevel.HIGH &&
+            event.type != SignalType.INACTIVITY_ERASE_EXPIRED &&
+            (!isBadUsbEvent || (config.badUsbGuardEnabled && config.badUsbAutoLockEnabled))
+        ) {
             actions.add(PolicyAction.LOCK_VAULT)
             actions.add(PolicyAction.INVALIDATE_SESSIONS)
             actions.add(PolicyAction.REQUIRE_FRESH_AUTH)

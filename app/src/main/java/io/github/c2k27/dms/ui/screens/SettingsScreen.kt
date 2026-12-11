@@ -19,13 +19,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.DeleteForever
-import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Pin
+import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.PrivacyTip
 import androidx.compose.material3.AlertDialog
@@ -63,6 +63,7 @@ import io.github.c2k27.dms.ui.components.DmsNoticeBanner
 import io.github.c2k27.dms.ui.components.DmsToggleRow
 import io.github.c2k27.dms.ui.components.SectionHeader
 import io.github.c2k27.dms.ui.components.StatusBadge
+import io.github.c2k27.dms.core.storage.DuressActionMode
 import io.github.c2k27.dms.ui.theme.DmsAmber
 import io.github.c2k27.dms.ui.theme.DmsBorder
 import io.github.c2k27.dms.ui.theme.DmsCrimson
@@ -79,6 +80,9 @@ fun SettingsScreen(
     state: DmsUiState,
     onUpdatePolicy: ((DmsPolicyConfig) -> DmsPolicyConfig) -> Unit,
     onConfigurePin: (String) -> Unit,
+    onConfigureDuressPin: (String, DuressActionMode) -> Unit,
+    onUpdateDuressMode: (DuressActionMode) -> Unit,
+    onRemoveDuressPin: () -> Unit,
     onRequestDeviceAdmin: () -> Unit,
     onExecuteAuthorizedDeviceWipe: (String) -> Unit,
     modifier: Modifier = Modifier
@@ -87,6 +91,11 @@ fun SettingsScreen(
     var showChangePinDialog by remember { mutableStateOf(false) }
     var newPin by remember { mutableStateOf("") }
     var confirmPin by remember { mutableStateOf("") }
+    var showDuressPinDialog by remember { mutableStateOf(false) }
+    var duressPinInput by remember { mutableStateOf("") }
+    var duressPinConfirm by remember { mutableStateOf("") }
+    var showConfirmSilentEraseDialog by remember { mutableStateOf(false) }
+    var silentEraseConfirmText by remember { mutableStateOf("") }
     var showWipeDialog by remember { mutableStateOf(false) }
     var wipeConfirmToken by remember { mutableStateOf("") }
 
@@ -113,11 +122,27 @@ fun SettingsScreen(
                     testTag = "settings_biometric_toggle"
                 )
                 DmsToggleRow(
-                    title = "Block Screenshots & Recents Preview (FLAG_SECURE)",
-                    subtitle = "Prevents screen capture and blanks app thumbnail in Android Recents",
-                    checked = state.policy.flagSecureEnabled,
-                    onCheckedChange = { enabled -> onUpdatePolicy { it.copy(flagSecureEnabled = enabled) } },
-                    testTag = "settings_flag_secure_toggle"
+                    title = "Hide App in App Switcher (Recents)",
+                    subtitle = "Blanks preview on Android 13+ (setRecentsScreenshotEnabled) and engages an immediate OLED privacy curtain on pause/focus loss across Android 8.0–16",
+                    checked = state.policy.hideInAppSwitcherEnabled,
+                    onCheckedChange = { enabled ->
+                        onUpdatePolicy { it.copy(hideInAppSwitcherEnabled = enabled) }
+                    },
+                    testTag = "settings_hide_recents_toggle"
+                )
+                DmsToggleRow(
+                    title = "Block Screenshots & Screen Recording",
+                    subtitle = "Enforces FLAG_SECURE dynamically. Note: Android 8–12 also relies on FLAG_SECURE to block system Recents snapshots",
+                    checked = state.policy.blockScreenshotsEnabled,
+                    onCheckedChange = { enabled ->
+                        onUpdatePolicy {
+                            it.copy(
+                                blockScreenshotsEnabled = enabled,
+                                flagSecureEnabled = enabled
+                            )
+                        }
+                    },
+                    testTag = "settings_block_screenshots_toggle"
                 )
                 DmsToggleRow(
                     title = "Active Foreground Signal Monitoring",
@@ -149,6 +174,151 @@ fun SettingsScreen(
                         fontFamily = JetBrainsMonoFontFamily,
                         fontSize = 11.sp
                     )
+                }
+            }
+        }
+
+        // 1B. Duress PIN & Brute-Force Backoff Protection
+        item(key = "duress_pin_card") {
+            DmsCard(
+                borderColor = if (state.policy.duressPinConfigured &&
+                    state.policy.duressActionMode == DuressActionMode.SILENT_CRYPTOGRAPHIC_ERASE
+                ) {
+                    DmsCrimson.copy(alpha = 0.65f)
+                } else {
+                    DmsBorder
+                }
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Filled.Security, contentDescription = null, tint = DmsAmber, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "DURESS PIN & BRUTE-FORCE BACKOFF",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = DmsTextPrimary
+                        )
+                    }
+                    StatusBadge(
+                        text = if (state.policy.duressPinConfigured) "ARMED" else "NOT SET",
+                        tone = if (state.policy.duressPinConfigured) BadgeTone.EMERALD else BadgeTone.NEUTRAL
+                    )
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "An optional secondary PIN (6+ digits, distinct from your primary PIN) quietly opens an empty decoy vault or executes silent Level 2A cryptographic erasure without visible warnings.",
+                    color = DmsTextSecondary,
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                DmsKeyValueRow(
+                    label = "Duress Response",
+                    value = if (state.policy.duressActionMode == DuressActionMode.SILENT_CRYPTOGRAPHIC_ERASE) {
+                        "SILENT KEY ERASURE"
+                    } else {
+                        "DECOY EMPTY VAULT"
+                    },
+                    valueColor = if (state.policy.duressActionMode == DuressActionMode.SILENT_CRYPTOGRAPHIC_ERASE) {
+                        DmsCrimson
+                    } else {
+                        DmsEmerald
+                    }
+                )
+                DmsKeyValueRow(
+                    label = "PIN Backoff Schedule",
+                    value = "5→30s · 8→2m · 10+→10m"
+                )
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            duressPinInput = ""
+                            duressPinConfirm = ""
+                            showDuressPinDialog = true
+                        },
+                        enabled = state.policy.pinConfigured,
+                        shape = RoundedCornerShape(6.dp),
+                        border = BorderStroke(1.dp, DmsBorder),
+                        modifier = Modifier
+                            .weight(1f)
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("settings_set_duress_pin_button")
+                    ) {
+                        Text(
+                            text = if (state.policy.duressPinConfigured) "CHANGE DURESS PIN" else "SET DURESS PIN",
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontSize = 11.sp
+                        )
+                    }
+
+                    if (state.policy.duressPinConfigured) {
+                        OutlinedButton(
+                            onClick = onRemoveDuressPin,
+                            shape = RoundedCornerShape(6.dp),
+                            border = BorderStroke(1.dp, DmsCrimson.copy(alpha = 0.6f)),
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("settings_remove_duress_pin_button")
+                        ) {
+                            Text("REMOVE", color = DmsCrimson, fontFamily = JetBrainsMonoFontFamily, fontSize = 11.sp)
+                        }
+                    }
+                }
+
+                if (state.policy.duressPinConfigured) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        val isDecoy = state.policy.duressActionMode == DuressActionMode.DECOY_EMPTY_VAULT
+                        OutlinedButton(
+                            onClick = { onUpdateDuressMode(DuressActionMode.DECOY_EMPTY_VAULT) },
+                            shape = RoundedCornerShape(6.dp),
+                            border = BorderStroke(1.dp, if (isDecoy) DmsEmerald else DmsBorder),
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 44.dp)
+                                .testTag("settings_duress_mode_decoy")
+                        ) {
+                            Text(
+                                text = "DECOY VAULT",
+                                color = if (isDecoy) DmsEmerald else DmsTextSecondary,
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 10.sp
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                if (state.policy.duressActionMode != DuressActionMode.SILENT_CRYPTOGRAPHIC_ERASE) {
+                                    silentEraseConfirmText = ""
+                                    showConfirmSilentEraseDialog = true
+                                }
+                            },
+                            shape = RoundedCornerShape(6.dp),
+                            border = BorderStroke(1.dp, if (!isDecoy) DmsCrimson else DmsBorder),
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 44.dp)
+                                .testTag("settings_duress_mode_erase")
+                        ) {
+                            Text(
+                                text = "SILENT ERASE",
+                                color = if (!isDecoy) DmsCrimson else DmsTextSecondary,
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 10.sp
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -335,58 +505,7 @@ fun SettingsScreen(
             }
         }
 
-        // 6. Voluntary Donations (Shown ONLY in fdroid build; hidden in play build)
-        if (BuildConfig.ENABLE_VOLUNTARY_DONATIONS) {
-            item(key = "donations_card") {
-                DmsCard(borderColor = DmsBorder) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Filled.Favorite, contentDescription = null, tint = DmsTextSecondary, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = "VOLUNTARY OPEN-SOURCE SUPPORT",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = DmsTextPrimary
-                            )
-                        }
-                        StatusBadge(text = "FDROID BUILD", tone = BadgeTone.NEUTRAL)
-                    }
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = "DMS is free, open-source software (Apache-2.0). Donations are strictly voluntary and unlock no features, tiers, or functionality.",
-                        color = DmsTextSecondary,
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
-                    OutlinedButton(
-                        onClick = {
-                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.paypal.me/SiginaXO"))
-                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            try {
-                                context.startActivity(intent)
-                            } catch (_: Exception) {
-                            }
-                        },
-                        shape = RoundedCornerShape(6.dp),
-                        border = BorderStroke(1.dp, DmsBorder),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .defaultMinSize(minHeight = 48.dp)
-                            .testTag("settings_voluntary_paypal_button")
-                    ) {
-                        Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = null, modifier = Modifier.size(15.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("DONATE VIA PAYPAL (VOLUNTARY)", fontFamily = JetBrainsMonoFontFamily, fontSize = 11.sp)
-                    }
-                }
-            }
-        }
-
-        // 7. About & Build Verification
+        // 6. About & Build Verification
         item(key = "about_card") {
             DmsCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -462,6 +581,132 @@ fun SettingsScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showChangePinDialog = false }) {
+                    Text("CANCEL", color = DmsTextSecondary, fontFamily = JetBrainsMonoFontFamily)
+                }
+            }
+        )
+    }
+
+    // Configure Duress PIN Dialog
+    if (showDuressPinDialog) {
+        AlertDialog(
+            onDismissRequest = { showDuressPinDialog = false },
+            containerColor = DmsSurface,
+            shape = RoundedCornerShape(8.dp),
+            title = {
+                Text("CONFIGURE DURESS PIN", fontFamily = JetBrainsMonoFontFamily, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Must be 6–16 digits and different from your primary DMS PIN. Defaults to opening a reversible Decoy Empty Vault.",
+                        color = DmsTextSecondary,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    OutlinedTextField(
+                        value = duressPinInput,
+                        onValueChange = { if (it.length <= 16 && it.all(Char::isDigit)) duressPinInput = it },
+                        label = { Text("Duress PIN (6–16 digits)", fontFamily = JetBrainsMonoFontFamily, fontSize = 12.sp) },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = DmsAmber,
+                            unfocusedBorderColor = DmsBorder,
+                            focusedTextColor = DmsTextPrimary,
+                            unfocusedTextColor = DmsTextPrimary
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = duressPinConfirm,
+                        onValueChange = { if (it.length <= 16 && it.all(Char::isDigit)) duressPinConfirm = it },
+                        label = { Text("Confirm Duress PIN", fontFamily = JetBrainsMonoFontFamily, fontSize = 12.sp) },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = DmsAmber,
+                            unfocusedBorderColor = DmsBorder,
+                            focusedTextColor = DmsTextPrimary,
+                            unfocusedTextColor = DmsTextPrimary
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onConfigureDuressPin(duressPinInput, state.policy.duressActionMode)
+                        showDuressPinDialog = false
+                    },
+                    enabled = duressPinInput.length >= 6 && duressPinInput == duressPinConfirm,
+                    colors = ButtonDefaults.buttonColors(containerColor = DmsEmerald, contentColor = DmsPureBlack),
+                    shape = RoundedCornerShape(6.dp)
+                ) {
+                    Text("SAVE DURESS PIN", fontFamily = JetBrainsMonoFontFamily, fontSize = 11.sp)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDuressPinDialog = false }) {
+                    Text("CANCEL", color = DmsTextSecondary, fontFamily = JetBrainsMonoFontFamily)
+                }
+            }
+        )
+    }
+
+    // Confirm Opt-In to Silent Cryptographic Erasure on Duress PIN
+    if (showConfirmSilentEraseDialog) {
+        AlertDialog(
+            onDismissRequest = { showConfirmSilentEraseDialog = false },
+            containerColor = DmsSurface,
+            shape = RoundedCornerShape(8.dp),
+            title = {
+                Text("ARM SILENT DURESS ERASURE", color = DmsCrimson, fontFamily = JetBrainsMonoFontFamily, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DmsNoticeBanner(
+                        icon = Icons.Filled.Warning,
+                        title = "IRREVERSIBLE ON DURESS ENTRY",
+                        body = "Entering the Duress PIN will silently destroy the AndroidKeyStore master key and overwrite all encrypted vault objects before displaying an empty vault.",
+                        tone = BadgeTone.CRIMSON
+                    )
+                    Text(
+                        text = "Type CONFIRM to enable silent cryptographic erasure:",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = DmsTextSecondary
+                    )
+                    OutlinedTextField(
+                        value = silentEraseConfirmText,
+                        onValueChange = { silentEraseConfirmText = it.uppercase() },
+                        singleLine = true,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = DmsCrimson,
+                            unfocusedBorderColor = DmsBorder,
+                            focusedTextColor = DmsTextPrimary,
+                            unfocusedTextColor = DmsTextPrimary
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showConfirmSilentEraseDialog = false
+                        onUpdateDuressMode(DuressActionMode.SILENT_CRYPTOGRAPHIC_ERASE)
+                    },
+                    enabled = silentEraseConfirmText.trim() == "CONFIRM",
+                    colors = ButtonDefaults.buttonColors(containerColor = DmsCrimson, contentColor = DmsTextPrimary),
+                    shape = RoundedCornerShape(6.dp)
+                ) {
+                    Text("ENABLE SILENT ERASE", fontFamily = JetBrainsMonoFontFamily, fontSize = 11.sp)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showConfirmSilentEraseDialog = false }) {
                     Text("CANCEL", color = DmsTextSecondary, fontFamily = JetBrainsMonoFontFamily)
                 }
             }

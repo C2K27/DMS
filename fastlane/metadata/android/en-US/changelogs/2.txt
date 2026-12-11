@@ -1,0 +1,7 @@
+DMS v1.1.0:
+- Added RAM-only encrypted photo viewer and built-in encrypted note editor under FLAG_SECURE.
+- Added optional Duress PIN (Decoy Empty Vault default, opt-in confirmed Silent Level 2A erasure) and persisted exponential PIN brute-force backoff.
+- Added Android Quick Settings Tile for one-tap Level 1 lockdown from the notification shade.
+- Added in-memory vault search and file category filters (All, Photos, Notes, Docs, Video).
+- Added Android 13+ monochrome themed adaptive launcher icon.
+- Removed all in-app donation buttons; voluntary support links remain strictly external.

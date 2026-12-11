@@ -86,12 +86,44 @@ class DmsSignalReceiver : BroadcastReceiver() {
                     }
 
                     UsbManager.ACTION_USB_DEVICE_ATTACHED -> {
-                        app.monitoringCoordinator.handleLiveSignal(
-                            SignalEvent(
-                                type = SignalType.USB_DATA_CONNECTED,
-                                detail = "USB peripheral/data device attached"
-                            )
-                        )
+                        val policy = app.preferences.getPolicySnapshot()
+                        val devices = UsbHidGuard.scanConnectedHardware(context, policy.trustedUsbDeviceIds)
+                        val spoof = devices.firstOrNull { it.threatClass == UsbHidThreatClass.COMPOSITE_AUDIO_HID_SPOOF }
+                        val untrustedHid = devices.firstOrNull { it.threatClass == UsbHidThreatClass.UNTRUSTED_HID_KEYBOARD }
+                        val allBenignAudioOrTrusted = devices.isNotEmpty() && devices.all {
+                            it.threatClass == UsbHidThreatClass.BENIGN_AUDIO || it.threatClass == UsbHidThreatClass.TRUSTED_HARDWARE
+                        }
+
+                        when {
+                            spoof != null -> {
+                                app.monitoringCoordinator.handleLiveSignal(
+                                    SignalEvent(
+                                        type = SignalType.BADUSB_COMPOSITE_SPOOF,
+                                        detail = "USB ${spoof.deviceIdKey} (${spoof.interfaceSummary})"
+                                    )
+                                )
+                            }
+                            untrustedHid != null -> {
+                                app.monitoringCoordinator.handleLiveSignal(
+                                    SignalEvent(
+                                        type = SignalType.BADUSB_UNTRUSTED_HID,
+                                        detail = "HID ${untrustedHid.deviceIdKey} (${untrustedHid.interfaceSummary})"
+                                    )
+                                )
+                            }
+                            allBenignAudioOrTrusted -> {
+                                // Normal audio-only USB-C headphones or user-allowlisted hardware:
+                                // intentionally do not trigger false-positive USB data lockdowns.
+                            }
+                            else -> {
+                                app.monitoringCoordinator.handleLiveSignal(
+                                    SignalEvent(
+                                        type = SignalType.USB_DATA_CONNECTED,
+                                        detail = "USB peripheral/data device attached"
+                                    )
+                                )
+                            }
+                        }
                     }
                 }
             } finally {

@@ -108,6 +108,9 @@ class RiskAssessmentEngine {
         addWeight(SignalType.INACTIVITY_LOCK_EXPIRED, 40, "Inactivity lock timer expired")
         addWeight(SignalType.INACTIVITY_ERASE_EXPIRED, 85, "Inactivity vault erasure timer expired")
         addWeight(SignalType.BACKGROUND_RESTRICTED, 25, "OS background execution restricted")
+        addWeight(SignalType.BADUSB_COMPOSITE_SPOOF, 80, "Composite USB audio + HID keyboard spoof detected")
+        addWeight(SignalType.BADUSB_UNTRUSTED_HID, 55, "Untrusted external hardware keyboard attached")
+        addWeight(SignalType.BADUSB_INJECTION_BURST, 90, "Automated hardware keystroke injection burst blocked")
 
         if (authFailureCount > 0) {
             val failWeight = (authFailureCount * 22).coerceAtMost(75)
@@ -132,6 +135,12 @@ class RiskAssessmentEngine {
         if (types.contains(SignalType.NETWORK_DISCONNECTED) && types.contains(SignalType.USB_DATA_CONNECTED)) {
             score += 20
             reasons.add("CORRELATION: Connectivity drop + USB computer host")
+        }
+        if (types.contains(SignalType.BADUSB_UNTRUSTED_HID) &&
+            (types.contains(SignalType.AIRPLANE_MODE_ON) || types.contains(SignalType.USB_DATA_CONNECTED))
+        ) {
+            score += 25
+            reasons.add("CORRELATION: Untrusted HID keyboard with active USB/isolation")
         }
 
         val clampedScore = score.coerceIn(0, 100)

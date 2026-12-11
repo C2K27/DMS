@@ -21,6 +21,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AirplanemodeActive
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Keyboard
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Usb
 import androidx.compose.material3.AlertDialog
@@ -48,6 +49,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.c2k27.dms.core.monitor.AssessmentBadge
+import io.github.c2k27.dms.core.monitor.UsbHidThreatClass
 import io.github.c2k27.dms.core.storage.DmsPolicyConfig
 import io.github.c2k27.dms.core.storage.ProtectiveResponse
 import io.github.c2k27.dms.ui.DmsUiState
@@ -62,6 +64,7 @@ import io.github.c2k27.dms.ui.components.SectionHeader
 import io.github.c2k27.dms.ui.components.StatusBadge
 import io.github.c2k27.dms.ui.theme.DmsAmber
 import io.github.c2k27.dms.ui.theme.DmsBorder
+import io.github.c2k27.dms.ui.theme.DmsCrimson
 import io.github.c2k27.dms.ui.theme.DmsEmerald
 import io.github.c2k27.dms.ui.theme.DmsPureBlack
 import io.github.c2k27.dms.ui.theme.DmsSurface
@@ -87,6 +90,8 @@ fun MonitoringScreen(
     onUpdatePolicy: ((DmsPolicyConfig) -> DmsPolicyConfig) -> Unit,
     onToggleAirplaneResponse: (ProtectiveResponse) -> Unit,
     onRefreshAssessment: () -> Unit,
+    onTrustUsbDevice: (String) -> Unit,
+    onRevokeTrustedUsbDevice: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     var showCustomAirplaneDialog by remember { mutableStateOf(false) }
@@ -316,6 +321,190 @@ fun MonitoringScreen(
                     onCheckedChange = { enabled -> onUpdatePolicy { it.copy(alertOnAdbEnabledChange = enabled) } },
                     enabled = state.policy.usbProtectionEnabled,
                     testTag = "usb_adb_change_toggle"
+                )
+            }
+        }
+
+        // BadUSB / Rubber Ducky & Spoofed USB HID Defense Card
+        item(key = "badusb_hid_guard_card") {
+            DmsCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Outlined.Keyboard,
+                            contentDescription = "BadUSB HID guard",
+                            tint = DmsTextPrimary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "BADUSB / SPOOFED HID GUARD",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = DmsTextPrimary
+                        )
+                    }
+                    StatusBadge(
+                        text = when {
+                            !state.policy.badUsbGuardEnabled -> "OFF"
+                            state.policy.badUsbAutoLockEnabled -> "AUTO-LOCK"
+                            else -> "ALERT ONLY"
+                        },
+                        tone = when {
+                            !state.policy.badUsbGuardEnabled -> BadgeTone.NEUTRAL
+                            state.policy.badUsbAutoLockEnabled -> BadgeTone.EMERALD
+                            else -> BadgeTone.AMBER
+                        }
+                    )
+                }
+
+                DmsToggleRow(
+                    title = "Detect Spoofed Headphone & USB Keyboards",
+                    subtitle = "Inspects USB interface classes for Audio+HID keyboard spoofs, untrusted external keyboards, and automated keystroke injection bursts. Normal audio-only headphones and software keyboards are ignored.",
+                    checked = state.policy.badUsbGuardEnabled,
+                    onCheckedChange = { enabled -> onUpdatePolicy { it.copy(badUsbGuardEnabled = enabled) } },
+                    testTag = "badusb_guard_toggle"
+                )
+                DmsToggleRow(
+                    title = "Auto-Lock Vault on Suspicious HID / Burst",
+                    subtitle = "ON: Level 1 vault lock + alert + swallow in-app burst. OFF: alert & audit log only.",
+                    checked = state.policy.badUsbAutoLockEnabled,
+                    onCheckedChange = { enabled -> onUpdatePolicy { it.copy(badUsbAutoLockEnabled = enabled) } },
+                    enabled = state.policy.badUsbGuardEnabled,
+                    testTag = "badusb_autolock_toggle"
+                )
+
+                DmsDivider()
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "ATTACHED USB & KEYBOARD HARDWARE (${state.connectedHardwareDevices.size})",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = DmsTextMuted
+                    )
+                    OutlinedButton(
+                        onClick = onRefreshAssessment,
+                        shape = RoundedCornerShape(6.dp),
+                        border = BorderStroke(1.dp, DmsBorder),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 36.dp)
+                            .testTag("badusb_scan_hw_button")
+                    ) {
+                        Text("SCAN", fontFamily = JetBrainsMonoFontFamily, fontSize = 10.sp)
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(6.dp))
+                if (state.connectedHardwareDevices.isEmpty()) {
+                    Text(
+                        text = "No external USB peripherals or hardware keyboards currently attached.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = DmsTextSecondary
+                    )
+                } else {
+                    state.connectedHardwareDevices.forEach { hw ->
+                        val badgeTone = when (hw.threatClass) {
+                            UsbHidThreatClass.COMPOSITE_AUDIO_HID_SPOOF -> BadgeTone.CRIMSON
+                            UsbHidThreatClass.UNTRUSTED_HID_KEYBOARD -> BadgeTone.AMBER
+                            UsbHidThreatClass.TRUSTED_HARDWARE, UsbHidThreatClass.BENIGN_AUDIO -> BadgeTone.EMERALD
+                            UsbHidThreatClass.BENIGN_OTHER -> BadgeTone.NEUTRAL
+                        }
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = hw.label,
+                                    color = DmsTextPrimary,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = "${hw.deviceIdKey} · ${hw.interfaceSummary}",
+                                    color = if (hw.threatClass == UsbHidThreatClass.COMPOSITE_AUDIO_HID_SPOOF) DmsCrimson else DmsTextMuted,
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontSize = 10.sp
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            StatusBadge(text = hw.threatClass.code, tone = badgeTone)
+                        }
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End
+                        ) {
+                            if (hw.isTrusted) {
+                                OutlinedButton(
+                                    onClick = { onRevokeTrustedUsbDevice(hw.deviceIdKey) },
+                                    shape = RoundedCornerShape(6.dp),
+                                    border = BorderStroke(1.dp, DmsBorder),
+                                    modifier = Modifier.defaultMinSize(minHeight = 40.dp)
+                                ) {
+                                    Text("REVOKE TRUST", fontFamily = JetBrainsMonoFontFamily, fontSize = 10.sp)
+                                }
+                            } else {
+                                OutlinedButton(
+                                    onClick = { onTrustUsbDevice(hw.deviceIdKey) },
+                                    shape = RoundedCornerShape(6.dp),
+                                    border = BorderStroke(1.dp, DmsEmerald.copy(alpha = 0.7f)),
+                                    modifier = Modifier.defaultMinSize(minHeight = 40.dp)
+                                ) {
+                                    Text("TRUST DEVICE", color = DmsEmerald, fontFamily = JetBrainsMonoFontFamily, fontSize = 10.sp)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (state.policy.trustedUsbDeviceIds.isNotEmpty()) {
+                    DmsDivider()
+                    Text(
+                        text = "ALLOWLISTED HARDWARE IDS (${state.policy.trustedUsbDeviceIds.size})",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = DmsTextMuted
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    state.policy.trustedUsbDeviceIds.sorted().forEach { trustedId ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 2.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = trustedId,
+                                color = DmsEmerald,
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 11.sp
+                            )
+                            TextButton(
+                                onClick = { onRevokeTrustedUsbDevice(trustedId) },
+                                modifier = Modifier.defaultMinSize(minHeight = 40.dp)
+                            ) {
+                                Text("REMOVE", color = DmsTextSecondary, fontFamily = JetBrainsMonoFontFamily, fontSize = 10.sp)
+                            }
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+                DmsNoticeBanner(
+                    icon = Icons.Outlined.Info,
+                    title = "HONEST ANDROID BOUNDARY",
+                    body = "DMS protects itself by inspecting USB interfaces, swallowing automated hardware keystroke bursts inside DMS, and locking the vault. Non-root Android apps cannot block USB keystrokes sent to other apps or the system lock screen.",
+                    tone = BadgeTone.NEUTRAL
                 )
             }
         }

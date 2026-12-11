@@ -263,11 +263,13 @@ class ProtectionEngine(
     }
 
     fun clearTemporaryDecryptedFiles() {
-        val tempDir = File(context.cacheDir, "dms_temp")
-        if (tempDir.exists()) {
-            val random = SecureRandom()
-            tempDir.listFiles()?.forEach { overwriteAndDelete(it, random) }
-            tempDir.deleteRecursively()
+        val random = SecureRandom()
+        listOf("dms_temp", "dms_camera_capture", "dms_ram_pdf").forEach { dirName ->
+            val tempDir = File(context.cacheDir, dirName)
+            if (tempDir.exists()) {
+                tempDir.listFiles()?.forEach { overwriteAndDelete(it, random) }
+                tempDir.deleteRecursively()
+            }
         }
     }
 

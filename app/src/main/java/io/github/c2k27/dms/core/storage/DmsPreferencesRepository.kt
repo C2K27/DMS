@@ -24,11 +24,18 @@ class DmsPreferencesRepository(private val context: Context) {
         val HIDE_SENSITIVE_PREVIEWS = booleanPreferencesKey("hide_sensitive_previews")
         val MONITORING_SERVICE_ENABLED = booleanPreferencesKey("monitoring_service_enabled")
         val FLAG_SECURE_ENABLED = booleanPreferencesKey("flag_secure_enabled")
+        val HIDE_IN_APP_SWITCHER = booleanPreferencesKey("hide_in_app_switcher")
+        val BLOCK_SCREENSHOTS = booleanPreferencesKey("block_screenshots")
         val BIOMETRIC_ENABLED = booleanPreferencesKey("biometric_enabled")
         val PIN_CONFIGURED = booleanPreferencesKey("pin_configured")
         val PIN_SALT = stringPreferencesKey("pin_salt")
         val PIN_HASH = stringPreferencesKey("pin_hash")
+        val DURESS_PIN_CONFIGURED = booleanPreferencesKey("duress_pin_configured")
+        val DURESS_PIN_SALT = stringPreferencesKey("duress_pin_salt")
+        val DURESS_PIN_HASH = stringPreferencesKey("duress_pin_hash")
+        val DURESS_ACTION_MODE = stringPreferencesKey("duress_action_mode")
         val FAILED_AUTH_COUNT = intPreferencesKey("failed_auth_count")
+        val PIN_LOCKOUT_UNTIL = longPreferencesKey("pin_lockout_until")
         val MASTER_KEY_FINGERPRINT = stringPreferencesKey("master_key_fingerprint")
 
         val AIRPLANE_ENABLED = booleanPreferencesKey("airplane_enabled")
@@ -41,6 +48,9 @@ class DmsPreferencesRepository(private val context: Context) {
         val ALERT_USB_DATA = booleanPreferencesKey("alert_usb_data")
         val LOCK_USB_DATA = booleanPreferencesKey("lock_usb_data")
         val ALERT_ADB_CHANGE = booleanPreferencesKey("alert_adb_change")
+        val BADUSB_GUARD_ENABLED = booleanPreferencesKey("badusb_guard_enabled")
+        val BADUSB_AUTO_LOCK_ENABLED = booleanPreferencesKey("badusb_auto_lock_enabled")
+        val TRUSTED_USB_DEVICE_IDS = stringSetPreferencesKey("trusted_usb_device_ids")
 
         val LAST_AUTH_TS = longPreferencesKey("last_auth_ts")
         val LAST_ACTIVITY_TS = longPreferencesKey("last_activity_ts")
@@ -81,17 +91,32 @@ class DmsPreferencesRepository(private val context: Context) {
             RiskLevel.entries.firstOrNull { it.code == code }
         } ?: RiskLevel.LOW
 
+        val duressMode = prefs[Keys.DURESS_ACTION_MODE]?.let { code ->
+            DuressActionMode.entries.firstOrNull { it.code == code }
+        } ?: DuressActionMode.DECOY_EMPTY_VAULT
+
+        val legacyFlagSecure = prefs[Keys.FLAG_SECURE_ENABLED] ?: defaultConfig.flagSecureEnabled
+        val blockScreenshots = prefs[Keys.BLOCK_SCREENSHOTS] ?: legacyFlagSecure
+        val hideInAppSwitcher = prefs[Keys.HIDE_IN_APP_SWITCHER] ?: legacyFlagSecure
+
         DmsPolicyConfig(
             isVaultLocked = prefs[Keys.IS_VAULT_LOCKED] ?: defaultConfig.isVaultLocked,
             requireFreshAuth = prefs[Keys.REQUIRE_FRESH_AUTH] ?: defaultConfig.requireFreshAuth,
             hideSensitivePreviews = prefs[Keys.HIDE_SENSITIVE_PREVIEWS] ?: defaultConfig.hideSensitivePreviews,
             monitoringServiceEnabled = prefs[Keys.MONITORING_SERVICE_ENABLED] ?: defaultConfig.monitoringServiceEnabled,
-            flagSecureEnabled = prefs[Keys.FLAG_SECURE_ENABLED] ?: defaultConfig.flagSecureEnabled,
+            flagSecureEnabled = blockScreenshots,
+            hideInAppSwitcherEnabled = hideInAppSwitcher,
+            blockScreenshotsEnabled = blockScreenshots,
             biometricEnabled = prefs[Keys.BIOMETRIC_ENABLED] ?: defaultConfig.biometricEnabled,
             pinConfigured = prefs[Keys.PIN_CONFIGURED] ?: false,
             pinSaltBase64 = prefs[Keys.PIN_SALT] ?: "",
             pinHashBase64 = prefs[Keys.PIN_HASH] ?: "",
+            duressPinConfigured = prefs[Keys.DURESS_PIN_CONFIGURED] ?: false,
+            duressPinSaltBase64 = prefs[Keys.DURESS_PIN_SALT] ?: "",
+            duressPinHashBase64 = prefs[Keys.DURESS_PIN_HASH] ?: "",
+            duressActionMode = duressMode,
             failedAuthCount = prefs[Keys.FAILED_AUTH_COUNT] ?: 0,
+            pinLockoutUntilMillis = prefs[Keys.PIN_LOCKOUT_UNTIL] ?: 0L,
             masterKeyFingerprint = prefs[Keys.MASTER_KEY_FINGERPRINT] ?: "",
             airplaneProtectionEnabled = prefs[Keys.AIRPLANE_ENABLED] ?: defaultConfig.airplaneProtectionEnabled,
             airplaneThresholdMinutes = prefs[Keys.AIRPLANE_THRESHOLD_MIN] ?: defaultConfig.airplaneThresholdMinutes,
@@ -102,6 +127,9 @@ class DmsPreferencesRepository(private val context: Context) {
             alertOnUsbDataConnection = prefs[Keys.ALERT_USB_DATA] ?: defaultConfig.alertOnUsbDataConnection,
             lockOnUsbDataConnection = prefs[Keys.LOCK_USB_DATA] ?: defaultConfig.lockOnUsbDataConnection,
             alertOnAdbEnabledChange = prefs[Keys.ALERT_ADB_CHANGE] ?: defaultConfig.alertOnAdbEnabledChange,
+            badUsbGuardEnabled = prefs[Keys.BADUSB_GUARD_ENABLED] ?: defaultConfig.badUsbGuardEnabled,
+            badUsbAutoLockEnabled = prefs[Keys.BADUSB_AUTO_LOCK_ENABLED] ?: defaultConfig.badUsbAutoLockEnabled,
+            trustedUsbDeviceIds = prefs[Keys.TRUSTED_USB_DEVICE_IDS] ?: emptySet(),
             lastAuthTimestamp = prefs[Keys.LAST_AUTH_TS] ?: System.currentTimeMillis(),
             lastActivityTimestamp = prefs[Keys.LAST_ACTIVITY_TS] ?: System.currentTimeMillis(),
             inactivityLockEnabled = prefs[Keys.INACTIVITY_LOCK_ENABLED] ?: defaultConfig.inactivityLockEnabled,
@@ -135,12 +163,19 @@ class DmsPreferencesRepository(private val context: Context) {
             prefs[Keys.REQUIRE_FRESH_AUTH] = next.requireFreshAuth
             prefs[Keys.HIDE_SENSITIVE_PREVIEWS] = next.hideSensitivePreviews
             prefs[Keys.MONITORING_SERVICE_ENABLED] = next.monitoringServiceEnabled
-            prefs[Keys.FLAG_SECURE_ENABLED] = next.flagSecureEnabled
+            prefs[Keys.FLAG_SECURE_ENABLED] = next.blockScreenshotsEnabled
+            prefs[Keys.HIDE_IN_APP_SWITCHER] = next.hideInAppSwitcherEnabled
+            prefs[Keys.BLOCK_SCREENSHOTS] = next.blockScreenshotsEnabled
             prefs[Keys.BIOMETRIC_ENABLED] = next.biometricEnabled
             prefs[Keys.PIN_CONFIGURED] = next.pinConfigured
             prefs[Keys.PIN_SALT] = next.pinSaltBase64
             prefs[Keys.PIN_HASH] = next.pinHashBase64
+            prefs[Keys.DURESS_PIN_CONFIGURED] = next.duressPinConfigured
+            prefs[Keys.DURESS_PIN_SALT] = next.duressPinSaltBase64
+            prefs[Keys.DURESS_PIN_HASH] = next.duressPinHashBase64
+            prefs[Keys.DURESS_ACTION_MODE] = next.duressActionMode.code
             prefs[Keys.FAILED_AUTH_COUNT] = next.failedAuthCount
+            prefs[Keys.PIN_LOCKOUT_UNTIL] = next.pinLockoutUntilMillis
             prefs[Keys.MASTER_KEY_FINGERPRINT] = next.masterKeyFingerprint
 
             prefs[Keys.AIRPLANE_ENABLED] = next.airplaneProtectionEnabled
@@ -153,6 +188,9 @@ class DmsPreferencesRepository(private val context: Context) {
             prefs[Keys.ALERT_USB_DATA] = next.alertOnUsbDataConnection
             prefs[Keys.LOCK_USB_DATA] = next.lockOnUsbDataConnection
             prefs[Keys.ALERT_ADB_CHANGE] = next.alertOnAdbEnabledChange
+            prefs[Keys.BADUSB_GUARD_ENABLED] = next.badUsbGuardEnabled
+            prefs[Keys.BADUSB_AUTO_LOCK_ENABLED] = next.badUsbAutoLockEnabled
+            prefs[Keys.TRUSTED_USB_DEVICE_IDS] = next.trustedUsbDeviceIds
 
             prefs[Keys.LAST_AUTH_TS] = next.lastAuthTimestamp
             prefs[Keys.LAST_ACTIVITY_TS] = next.lastActivityTimestamp

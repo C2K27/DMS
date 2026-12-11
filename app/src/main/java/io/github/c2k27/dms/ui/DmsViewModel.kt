@@ -9,10 +9,13 @@ import io.github.c2k27.dms.core.audit.AuditRecord
 import io.github.c2k27.dms.core.crypto.BiometricAuthHelper
 import io.github.c2k27.dms.core.crypto.BiometricStatus
 import io.github.c2k27.dms.core.crypto.KeyBackingType
+import io.github.c2k27.dms.core.monitor.ConnectedHardwareDevice
 import io.github.c2k27.dms.core.monitor.DmsMonitoringService
 import io.github.c2k27.dms.core.monitor.MonitoringCoordinator
 import io.github.c2k27.dms.core.monitor.SecurityCheckItem
 import io.github.c2k27.dms.core.monitor.SimulationResult
+import io.github.c2k27.dms.core.monitor.UsbHidGuard
+import io.github.c2k27.dms.core.monitor.UsbHidThreatClass
 import io.github.c2k27.dms.core.policy.PolicyAction
 import io.github.c2k27.dms.core.protection.DeviceWipeResult
 import io.github.c2k27.dms.core.recovery.BackupVerificationReport
@@ -22,9 +25,13 @@ import io.github.c2k27.dms.core.risk.SignalEvent
 import io.github.c2k27.dms.core.risk.SignalType
 import io.github.c2k27.dms.core.storage.BackupReminderSchedule
 import io.github.c2k27.dms.core.storage.DmsPolicyConfig
+import io.github.c2k27.dms.core.storage.DuressActionMode
+import io.github.c2k27.dms.core.storage.PinLockoutPolicy
 import io.github.c2k27.dms.core.storage.ProtectiveResponse
 import io.github.c2k27.dms.core.storage.RiskLevel
+import io.github.c2k27.dms.core.storage.VaultCategoryFilter
 import io.github.c2k27.dms.core.storage.VaultItem
+import io.github.c2k27.dms.ui.screens.ActiveVaultViewer
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -33,6 +40,13 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.io.File
+import java.util.Arrays
+
+sealed class PendingShareItem {
+    data class SharedUri(val uri: Uri, val mimeType: String) : PendingShareItem()
+    data class SharedText(val title: String, val body: String) : PendingShareItem()
+}
 
 data class DmsUiState(
     val policy: DmsPolicyConfig = DmsPolicyConfig(),
@@ -42,6 +56,7 @@ data class DmsUiState(
     val securityChecks: List<SecurityCheckItem> = emptyList(),
     val nowMillis: Long = System.currentTimeMillis(),
     val sessionActive: Boolean = false,
+    val isDecoySession: Boolean = false,
     val sessionId: String? = null,
     val keyBackingType: KeyBackingType = KeyBackingType.TEE,
     val biometricStatus: BiometricStatus = BiometricStatus.UNAVAILABLE,
@@ -55,8 +70,16 @@ data class DmsUiState(
     val simulationResults: List<SimulationResult> = emptyList(),
     val statusBannerMessage: String? = null,
     val pendingPreviewUri: Pair<Uri, String>? = null,
+    val activeViewer: ActiveVaultViewer = ActiveVaultViewer.Closed,
+    val vaultSearchQuery: String = "",
+    val vaultCategoryFilter: VaultCategoryFilter = VaultCategoryFilter.ALL,
+    val pendingSharedItems: List<PendingShareItem> = emptyList(),
+    val connectedHardwareDevices: List<ConnectedHardwareDevice> = emptyList(),
     val isBusy: Boolean = false
 ) {
+    val pinLockoutRemainingMs: Long
+        get() = PinLockoutPolicy.remainingLockoutMs(policy.pinLockoutUntilMillis, nowMillis)
+
     val inactivityLockRemainingMs: Long
         get() {
             if (!policy.inactivityLockEnabled || policy.isVaultLocked) return 0L
@@ -92,6 +115,12 @@ class DmsViewModel(application: Application) : AndroidViewModel(application) {
     private val statusMessageFlow = MutableStateFlow<String?>(null)
     private val previewUriFlow = MutableStateFlow<Pair<Uri, String>?>(null)
     private val busyFlow = MutableStateFlow(false)
+    private val decoySessionFlow = MutableStateFlow(false)
+    private val activeViewerFlow = MutableStateFlow<ActiveVaultViewer>(ActiveVaultViewer.Closed)
+    private val vaultSearchQueryFlow = MutableStateFlow("")
+    private val vaultCategoryFilterFlow = MutableStateFlow(VaultCategoryFilter.ALL)
+    private val pendingSharedItemsFlow = MutableStateFlow<List<PendingShareItem>>(emptyList())
+    private val connectedHardwareFlow = MutableStateFlow<List<ConnectedHardwareDevice>>(emptyList())
 
     private val auxiliaryFlow = combine(
         securityChecksFlow,
@@ -103,13 +132,24 @@ class DmsViewModel(application: Application) : AndroidViewModel(application) {
         AuxSnapshot(checks, key, ver, restore, sims)
     }
 
+    private val vaultUiFlow = combine(
+        decoySessionFlow,
+        activeViewerFlow,
+        vaultSearchQueryFlow,
+        vaultCategoryFilterFlow,
+        pendingSharedItemsFlow
+    ) { decoy, viewer, query, category, pendingShares ->
+        VaultUiSnapshot(decoy, viewer, query, category, pendingShares)
+    }
+
     private val transientFlow = combine(
         nowTicker,
         statusMessageFlow,
         previewUriFlow,
-        busyFlow
-    ) { now, msg, preview, busy ->
-        TransientSnapshot(now, msg, preview, busy)
+        busyFlow,
+        combine(vaultUiFlow, connectedHardwareFlow) { v, hw -> v to hw }
+    ) { now, msg, preview, busy, (vaultUi, hw) ->
+        TransientSnapshot(now, msg, preview, busy, vaultUi, hw)
     }
 
     val uiState: StateFlow<DmsUiState> = combine(
@@ -119,8 +159,10 @@ class DmsViewModel(application: Application) : AndroidViewModel(application) {
         auxiliaryFlow,
         transientFlow
     ) { policy, entities, audits, aux, tr ->
-        val unlocked = app.cryptoEngine.isSessionActive() && !policy.isVaultLocked
-        val decryptedItems = if (unlocked) {
+        val isDecoy = tr.vaultUi.isDecoySession
+        val realUnlocked = app.cryptoEngine.isSessionActive() && !policy.isVaultLocked
+        val effectiveUnlocked = isDecoy || realUnlocked
+        val decryptedItems = if (realUnlocked && !isDecoy) {
             entities.map { app.vaultRepository.decryptMetadata(it) }
         } else {
             emptyList()
@@ -128,12 +170,13 @@ class DmsViewModel(application: Application) : AndroidViewModel(application) {
         DmsUiState(
             policy = policy,
             vaultItems = decryptedItems,
-            vaultFileCount = entities.size,
+            vaultFileCount = if (isDecoy) 0 else entities.size,
             auditRecords = audits,
             securityChecks = aux.checks,
             nowMillis = tr.now,
-            sessionActive = unlocked,
-            sessionId = app.cryptoEngine.currentSessionId(),
+            sessionActive = effectiveUnlocked,
+            isDecoySession = isDecoy,
+            sessionId = if (isDecoy) "DECOY" else app.cryptoEngine.currentSessionId(),
             keyBackingType = app.cryptoEngine.getKeyBackingType(),
             biometricStatus = BiometricAuthHelper.checkStatus(app),
             isDeviceAdminActive = app.protectionEngine.isDeviceAdminActive(),
@@ -146,6 +189,11 @@ class DmsViewModel(application: Application) : AndroidViewModel(application) {
             simulationResults = aux.simulations,
             statusBannerMessage = tr.statusMessage,
             pendingPreviewUri = tr.previewUri,
+            activeViewer = tr.vaultUi.activeViewer,
+            vaultSearchQuery = tr.vaultUi.searchQuery,
+            vaultCategoryFilter = tr.vaultUi.categoryFilter,
+            pendingSharedItems = tr.vaultUi.pendingSharedItems,
+            connectedHardwareDevices = tr.connectedHardware,
             isBusy = tr.isBusy
         )
     }.stateIn(
@@ -156,6 +204,7 @@ class DmsViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         refreshSecurityAssessment()
+        refreshConnectedHardware()
         startLiveClockAndWatchdog()
     }
 
@@ -184,6 +233,83 @@ class DmsViewModel(application: Application) : AndroidViewModel(application) {
     fun refreshSecurityAssessment() {
         viewModelScope.launch {
             securityChecksFlow.value = app.securityAssessor.runAssessment()
+            val policy = app.preferences.getPolicySnapshot()
+            connectedHardwareFlow.value = UsbHidGuard.scanConnectedHardware(app, policy.trustedUsbDeviceIds)
+        }
+    }
+
+    fun refreshConnectedHardware() {
+        viewModelScope.launch {
+            val policy = app.preferences.getPolicySnapshot()
+            connectedHardwareFlow.value = UsbHidGuard.scanConnectedHardware(app, policy.trustedUsbDeviceIds)
+        }
+    }
+
+    fun trustUsbDevice(deviceIdKey: String) {
+        viewModelScope.launch {
+            app.preferences.updatePolicy { cfg ->
+                cfg.copy(trustedUsbDeviceIds = cfg.trustedUsbDeviceIds + deviceIdKey)
+            }
+            refreshConnectedHardware()
+            statusMessageFlow.value = "Hardware device allowlisted: $deviceIdKey"
+        }
+    }
+
+    fun revokeTrustedUsbDevice(deviceIdKey: String) {
+        viewModelScope.launch {
+            app.preferences.updatePolicy { cfg ->
+                cfg.copy(trustedUsbDeviceIds = cfg.trustedUsbDeviceIds - deviceIdKey)
+            }
+            refreshConnectedHardware()
+            statusMessageFlow.value = "Removed from hardware allowlist: $deviceIdKey"
+        }
+    }
+
+    fun onExternalHardwareKeyboardAttached(deviceIdKey: String, label: String) {
+        viewModelScope.launch {
+            val policy = app.preferences.getPolicySnapshot()
+            connectedHardwareFlow.value = UsbHidGuard.scanConnectedHardware(app, policy.trustedUsbDeviceIds)
+            if (!policy.badUsbGuardEnabled || policy.trustedUsbDeviceIds.contains(deviceIdKey)) return@launch
+
+            val matched = connectedHardwareFlow.value.firstOrNull { it.deviceIdKey == deviceIdKey }
+            val signalType = if (matched?.threatClass == UsbHidThreatClass.COMPOSITE_AUDIO_HID_SPOOF) {
+                SignalType.BADUSB_COMPOSITE_SPOOF
+            } else {
+                SignalType.BADUSB_UNTRUSTED_HID
+            }
+            if (policy.badUsbAutoLockEnabled) {
+                closeSecureViewer()
+                decoySessionFlow.value = false
+            }
+            app.monitoringCoordinator.handleLiveSignal(
+                SignalEvent(
+                    type = signalType,
+                    detail = "HID $deviceIdKey ($label)"
+                )
+            )
+            statusMessageFlow.value = if (policy.badUsbAutoLockEnabled) {
+                "Untrusted hardware keyboard ($deviceIdKey) detected — vault locked."
+            } else {
+                "Alert: untrusted hardware keyboard ($deviceIdKey) attached."
+            }
+        }
+    }
+
+    fun onHardwareKeystrokeBurstDetected(deviceIdKey: String) {
+        viewModelScope.launch {
+            val policy = app.preferences.getPolicySnapshot()
+            if (!policy.badUsbGuardEnabled) return@launch
+            if (policy.badUsbAutoLockEnabled) {
+                closeSecureViewer()
+                decoySessionFlow.value = false
+            }
+            app.monitoringCoordinator.handleLiveSignal(
+                SignalEvent(
+                    type = SignalType.BADUSB_INJECTION_BURST,
+                    detail = "Automated keystroke burst blocked from $deviceIdKey"
+                )
+            )
+            statusMessageFlow.value = "Automated hardware keystroke burst blocked ($deviceIdKey)."
         }
     }
 
@@ -203,8 +329,17 @@ class DmsViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch {
             busyFlow.value = true
+            val existing = app.preferences.getPolicySnapshot()
+            if (existing.duressPinConfigured &&
+                app.cryptoEngine.verifyPin(newPin, existing.duressPinSaltBase64, existing.duressPinHashBase64)
+            ) {
+                busyFlow.value = false
+                statusMessageFlow.value = "Primary PIN cannot match the configured Duress PIN."
+                return@launch
+            }
             val credential = app.cryptoEngine.hashPin(newPin)
             val now = System.currentTimeMillis()
+            decoySessionFlow.value = false
             app.cryptoEngine.startAuthenticatedSession()
             app.preferences.updatePolicy { cfg ->
                 cfg.copy(
@@ -214,6 +349,7 @@ class DmsViewModel(application: Application) : AndroidViewModel(application) {
                     isVaultLocked = false,
                     requireFreshAuth = false,
                     failedAuthCount = 0,
+                    pinLockoutUntilMillis = 0L,
                     lastAuthTimestamp = now,
                     lastActivityTimestamp = now,
                     lastAttentionReason = ""
@@ -230,23 +366,125 @@ class DmsViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun unlockWithPin(pin: String) {
+    fun configureDuressPin(duressPin: String, mode: DuressActionMode) {
+        if (duressPin.length < 6) {
+            statusMessageFlow.value = "Duress PIN must be at least 6 digits."
+            return
+        }
         viewModelScope.launch {
             busyFlow.value = true
             val cfg = app.preferences.getPolicySnapshot()
-            val ok = cfg.pinConfigured && app.cryptoEngine.verifyPin(pin, cfg.pinSaltBase64, cfg.pinHashBase64)
-            if (ok) {
+            if (!cfg.pinConfigured) {
+                busyFlow.value = false
+                statusMessageFlow.value = "Configure a primary DMS PIN before adding a Duress PIN."
+                return@launch
+            }
+            if (app.cryptoEngine.verifyPin(duressPin, cfg.pinSaltBase64, cfg.pinHashBase64)) {
+                busyFlow.value = false
+                statusMessageFlow.value = "Duress PIN must differ from the primary DMS PIN."
+                return@launch
+            }
+            val credential = app.cryptoEngine.hashPin(duressPin)
+            app.preferences.updatePolicy {
+                it.copy(
+                    duressPinConfigured = true,
+                    duressPinSaltBase64 = credential.saltBase64,
+                    duressPinHashBase64 = credential.hashBase64,
+                    duressActionMode = mode
+                )
+            }
+            app.auditEngine.recordEvent(
+                eventCode = "AUTH_DURESS_SET",
+                riskLevel = RiskLevel.LOW,
+                actionTaken = "DURESS_POLICY_UPDATED",
+                detail = "MODE=${mode.code}"
+            )
+            busyFlow.value = false
+            statusMessageFlow.value = "Duress PIN saved (${mode.label})."
+        }
+    }
+
+    fun updateDuressActionMode(mode: DuressActionMode) {
+        viewModelScope.launch {
+            app.preferences.updatePolicy { it.copy(duressActionMode = mode) }
+            app.auditEngine.recordEvent(
+                eventCode = "AUTH_DURESS_MODE",
+                riskLevel = RiskLevel.LOW,
+                actionTaken = "DURESS_MODE_CHANGED",
+                detail = "MODE=${mode.code}"
+            )
+            statusMessageFlow.value = "Duress action set to: ${mode.label}."
+        }
+    }
+
+    fun removeDuressPin() {
+        viewModelScope.launch {
+            app.preferences.updatePolicy {
+                it.copy(
+                    duressPinConfigured = false,
+                    duressPinSaltBase64 = "",
+                    duressPinHashBase64 = "",
+                    duressActionMode = DuressActionMode.DECOY_EMPTY_VAULT
+                )
+            }
+            app.auditEngine.recordEvent(
+                eventCode = "AUTH_DURESS_REMOVED",
+                riskLevel = RiskLevel.LOW,
+                actionTaken = "DURESS_CLEARED",
+                detail = "DURESS_CREDENTIAL_REMOVED"
+            )
+            statusMessageFlow.value = "Duress PIN removed."
+        }
+    }
+
+    fun unlockWithPin(pin: String) {
+        viewModelScope.launch {
+            busyFlow.value = true
+            val now = System.currentTimeMillis()
+            val cfg = app.preferences.getPolicySnapshot()
+            val remainingLockout = PinLockoutPolicy.remainingLockoutMs(cfg.pinLockoutUntilMillis, now)
+            if (remainingLockout > 0L) {
+                busyFlow.value = false
+                val secs = ((remainingLockout + 999L) / 1000L).coerceAtLeast(1L)
+                statusMessageFlow.value = "PIN entry locked for ${secs}s due to repeated failures."
+                return@launch
+            }
+
+            val primaryOk = cfg.pinConfigured && app.cryptoEngine.verifyPin(pin, cfg.pinSaltBase64, cfg.pinHashBase64)
+            if (primaryOk) {
                 onAuthenticationSucceeded("PIN")
+            } else if (cfg.duressPinConfigured &&
+                app.cryptoEngine.verifyPin(pin, cfg.duressPinSaltBase64, cfg.duressPinHashBase64)
+            ) {
+                // Coercion-safe silent handling: no warning snackbars or visible alert state.
+                closeSecureViewer()
+                if (cfg.duressActionMode == DuressActionMode.SILENT_CRYPTOGRAPHIC_ERASE) {
+                    app.protectionEngine.executeVaultCryptographicErasure("VAULT_SESSION_RESET")
+                } else {
+                    app.cryptoEngine.clearSessionKeys()
+                }
+                decoySessionFlow.value = true
             } else {
                 val nextFails = cfg.failedAuthCount + 1
-                app.preferences.updatePolicy { it.copy(failedAuthCount = nextFails) }
+                val lockoutDuration = PinLockoutPolicy.computeLockoutDurationMs(nextFails)
+                val lockoutUntil = if (lockoutDuration > 0L) now + lockoutDuration else 0L
+                app.preferences.updatePolicy {
+                    it.copy(
+                        failedAuthCount = nextFails,
+                        pinLockoutUntilMillis = lockoutUntil
+                    )
+                }
                 app.monitoringCoordinator.handleLiveSignal(
                     SignalEvent(
                         type = SignalType.AUTH_FAILURE,
                         detail = "AUTH_PIN_REJECTED · COUNT=$nextFails"
                     )
                 )
-                statusMessageFlow.value = "Invalid PIN (attempt #$nextFails logged)."
+                statusMessageFlow.value = if (lockoutDuration > 0L) {
+                    "Invalid PIN (attempt #$nextFails). Backoff active: ${lockoutDuration / 1000L}s."
+                } else {
+                    "Invalid PIN (attempt #$nextFails logged)."
+                }
             }
             busyFlow.value = false
         }
@@ -275,12 +513,14 @@ class DmsViewModel(application: Application) : AndroidViewModel(application) {
 
     private suspend fun onAuthenticationSucceeded(method: String) {
         val now = System.currentTimeMillis()
+        decoySessionFlow.value = false
         app.cryptoEngine.startAuthenticatedSession()
         app.preferences.updatePolicy { cfg ->
             cfg.copy(
                 isVaultLocked = false,
                 requireFreshAuth = false,
                 failedAuthCount = 0,
+                pinLockoutUntilMillis = 0L,
                 lastAuthTimestamp = now,
                 lastActivityTimestamp = now,
                 currentRiskLevel = RiskLevel.LOW,
@@ -297,6 +537,13 @@ class DmsViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun lockVaultNow(reason: String = "MANUAL_LOCK") {
+        closeSecureViewer()
+        val wasDecoy = decoySessionFlow.value
+        decoySessionFlow.value = false
+        if (wasDecoy) {
+            statusMessageFlow.value = "Vault locked."
+            return
+        }
         viewModelScope.launch {
             app.protectionEngine.executeLevel1Protection(
                 actions = setOf(
@@ -311,6 +558,13 @@ class DmsViewModel(application: Application) : AndroidViewModel(application) {
                 eventCode = "VAULT_LOCKED"
             )
             statusMessageFlow.value = "Vault locked & session keys zeroed."
+        }
+    }
+
+    fun onAppBackgrounded() {
+        closeSecureViewer()
+        if (decoySessionFlow.value) {
+            decoySessionFlow.value = false
         }
     }
 
@@ -376,7 +630,200 @@ class DmsViewModel(application: Application) : AndroidViewModel(application) {
 
     // --- Vault File Operations ---
 
+    fun setVaultSearchQuery(query: String) {
+        vaultSearchQueryFlow.value = query
+    }
+
+    fun setVaultCategoryFilter(category: VaultCategoryFilter) {
+        vaultCategoryFilterFlow.value = category
+    }
+
+    fun openNewNoteEditor() {
+        if (decoySessionFlow.value) {
+            statusMessageFlow.value = "Session is read-only."
+            return
+        }
+        activeViewerFlow.value = ActiveVaultViewer.NoteViewerEditor(
+            existingItem = null,
+            initialTitle = "",
+            initialBody = "",
+            startInEditMode = true
+        )
+    }
+
+    fun closeSecureViewer() {
+        val current = activeViewerFlow.value
+        when (current) {
+            is ActiveVaultViewer.PhotoViewer -> Arrays.fill(current.imageBytes, 0.toByte())
+            is ActiveVaultViewer.PdfViewer -> Arrays.fill(current.pdfBytes, 0.toByte())
+            else -> Unit
+        }
+        activeViewerFlow.value = ActiveVaultViewer.Closed
+    }
+
+    fun saveEncryptedNote(existingItem: VaultItem?, title: String, body: String) {
+        if (decoySessionFlow.value) {
+            closeSecureViewer()
+            return
+        }
+        viewModelScope.launch {
+            busyFlow.value = true
+            val result = if (existingItem == null) {
+                app.vaultRepository.createEncryptedNote(title, body)
+            } else {
+                app.vaultRepository.updateEncryptedNote(existingItem, title, body)
+            }
+            busyFlow.value = false
+            result.fold(
+                onSuccess = { item ->
+                    recordUserActivity()
+                    closeSecureViewer()
+                    statusMessageFlow.value = "Encrypted note sealed: ${item.entity.opaqueAlias}"
+                },
+                onFailure = { err ->
+                    statusMessageFlow.value = "Note save failed: ${err.message}"
+                }
+            )
+        }
+    }
+
+    /**
+     * Zero-leak preview router:
+     * - Image, text, and PDF MIME types decrypt strictly in-app inside DMS (zero external handoff).
+     * - Other binary formats (video/archives) use temporary FileProvider handoff.
+     */
+    fun openVaultItem(item: VaultItem) {
+        val mime = item.mimeType.lowercase()
+        when {
+            mime.startsWith("image/") -> {
+                viewModelScope.launch {
+                    busyFlow.value = true
+                    try {
+                        val bytes = app.vaultRepository.decryptToBytes(item.entity)
+                        recordUserActivity()
+                        activeViewerFlow.value = ActiveVaultViewer.PhotoViewer(item = item, imageBytes = bytes)
+                    } catch (e: Exception) {
+                        statusMessageFlow.value = "In-memory decryption failed: ${e.message}"
+                    } finally {
+                        busyFlow.value = false
+                    }
+                }
+            }
+            mime.startsWith("text/") -> {
+                viewModelScope.launch {
+                    busyFlow.value = true
+                    try {
+                        val bytes = app.vaultRepository.decryptToBytes(item.entity)
+                        val text = String(bytes, Charsets.UTF_8)
+                        Arrays.fill(bytes, 0.toByte())
+                        recordUserActivity()
+                        activeViewerFlow.value = ActiveVaultViewer.NoteViewerEditor(
+                            existingItem = item,
+                            initialTitle = item.displayLabel,
+                            initialBody = text,
+                            startInEditMode = false
+                        )
+                    } catch (e: Exception) {
+                        statusMessageFlow.value = "In-memory note decryption failed: ${e.message}"
+                    } finally {
+                        busyFlow.value = false
+                    }
+                }
+            }
+            mime == "application/pdf" || item.displayLabel.endsWith(".pdf", ignoreCase = true) -> {
+                viewModelScope.launch {
+                    busyFlow.value = true
+                    try {
+                        val bytes = app.vaultRepository.decryptToBytes(item.entity)
+                        recordUserActivity()
+                        activeViewerFlow.value = ActiveVaultViewer.PdfViewer(item = item, pdfBytes = bytes)
+                    } catch (e: Exception) {
+                        statusMessageFlow.value = "In-app PDF decryption failed: ${e.message}"
+                    } finally {
+                        busyFlow.value = false
+                    }
+                }
+            }
+            else -> openTemporaryDecryptedPreview(item)
+        }
+    }
+
+    fun preparePrivateCameraCapture(): Pair<File, Uri> =
+        app.vaultRepository.createPrivateCameraCaptureTarget()
+
+    fun onPrivateCameraCaptureComplete(tempFile: File, success: Boolean) {
+        if (!success) {
+            app.vaultRepository.shredTempCaptureFile(tempFile)
+            statusMessageFlow.value = "Camera capture cancelled; temp file shredded."
+            return
+        }
+        if (decoySessionFlow.value) {
+            app.vaultRepository.shredTempCaptureFile(tempFile)
+            statusMessageFlow.value = "Capture unavailable."
+            return
+        }
+        viewModelScope.launch {
+            busyFlow.value = true
+            val result = app.vaultRepository.importPrivateCameraCapture(tempFile)
+            busyFlow.value = false
+            result.fold(
+                onSuccess = { item ->
+                    recordUserActivity()
+                    statusMessageFlow.value = "Zero-gallery capture sealed (EXIF scrubbed): ${item.entity.opaqueAlias}"
+                },
+                onFailure = { err ->
+                    statusMessageFlow.value = "Camera vault seal failed: ${err.message}"
+                }
+            )
+        }
+    }
+
+    fun enqueueSharedItems(items: List<PendingShareItem>) {
+        if (items.isEmpty()) return
+        pendingSharedItemsFlow.value = items
+        statusMessageFlow.value = "${items.size} shared item(s) queued — unlock vault to review & encrypt."
+    }
+
+    fun discardPendingSharedItems() {
+        pendingSharedItemsFlow.value = emptyList()
+        statusMessageFlow.value = "Incoming share queue discarded from memory."
+    }
+
+    fun importPendingSharedItems() {
+        val queue = pendingSharedItemsFlow.value
+        if (queue.isEmpty()) return
+        if (decoySessionFlow.value) {
+            pendingSharedItemsFlow.value = emptyList()
+            statusMessageFlow.value = "Import unavailable."
+            return
+        }
+        viewModelScope.launch {
+            busyFlow.value = true
+            var imported = 0
+            var failed = 0
+            for (item in queue) {
+                val res = when (item) {
+                    is PendingShareItem.SharedUri -> app.vaultRepository.importFileFromUri(item.uri)
+                    is PendingShareItem.SharedText -> app.vaultRepository.createEncryptedNote(item.title, item.body)
+                }
+                if (res.isSuccess) imported++ else failed++
+            }
+            pendingSharedItemsFlow.value = emptyList()
+            busyFlow.value = false
+            recordUserActivity()
+            statusMessageFlow.value = if (failed == 0) {
+                "Scrubbed & sealed $imported shared item(s) into vault."
+            } else {
+                "Sealed $imported shared item(s); $failed failed."
+            }
+        }
+    }
+
     fun importFileIntoVault(uri: Uri) {
+        if (decoySessionFlow.value) {
+            statusMessageFlow.value = "Import unavailable."
+            return
+        }
         viewModelScope.launch {
             busyFlow.value = true
             val result = app.vaultRepository.importFileFromUri(uri)
@@ -571,10 +1018,20 @@ class DmsViewModel(application: Application) : AndroidViewModel(application) {
         val simulations: List<SimulationResult>
     )
 
+    private data class VaultUiSnapshot(
+        val isDecoySession: Boolean,
+        val activeViewer: ActiveVaultViewer,
+        val searchQuery: String,
+        val categoryFilter: VaultCategoryFilter,
+        val pendingSharedItems: List<PendingShareItem>
+    )
+
     private data class TransientSnapshot(
         val now: Long,
         val statusMessage: String?,
         val previewUri: Pair<Uri, String>?,
-        val isBusy: Boolean
+        val isBusy: Boolean,
+        val vaultUi: VaultUiSnapshot,
+        val connectedHardware: List<ConnectedHardwareDevice>
     )
 }

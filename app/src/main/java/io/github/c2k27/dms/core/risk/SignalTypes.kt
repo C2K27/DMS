@@ -19,7 +19,10 @@ enum class SignalType(val code: String, val label: String) {
     INACTIVITY_LOCK_EXPIRED("TIMER_LOCK", "Inactivity Lock Timer Expired"),
     INACTIVITY_ERASE_EXPIRED("TIMER_ERASE", "Inactivity Vault Erasure Expired"),
     LOW_BATTERY("BATT_LOW", "Low Battery State"),
-    BACKGROUND_RESTRICTED("BG_RESTRICT", "Background Execution Restricted")
+    BACKGROUND_RESTRICTED("BG_RESTRICT", "Background Execution Restricted"),
+    BADUSB_COMPOSITE_SPOOF("BADUSB_SPOOF", "Spoofed Audio + HID Keyboard USB"),
+    BADUSB_UNTRUSTED_HID("BADUSB_HID", "Untrusted Hardware USB Keyboard"),
+    BADUSB_INJECTION_BURST("BADUSB_BURST", "Automated Hardware Keystroke Burst")
 }
 
 data class SignalEvent(

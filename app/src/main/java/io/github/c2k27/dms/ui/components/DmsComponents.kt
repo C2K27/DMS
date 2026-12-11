@@ -331,12 +331,12 @@ fun DmsChip(
         shape = shape,
         color = if (selected) DmsSurfaceElevated else DmsPureBlack,
         border = if (selected) {
-            BorderStroke(1.dp, DmsBrandGradientBrush)
+            BorderStroke(1.dp, DmsTextPrimary)
         } else {
             BorderStroke(1.dp, DmsBorder)
         },
         modifier = modifier
-            .defaultMinSize(minHeight = 36.dp)
+            .defaultMinSize(minHeight = 40.dp)
             .testTag(testTag)
     ) {
         Box(

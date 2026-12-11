@@ -1,15 +1,17 @@
-name: Build F-Droid Release APK
+name: Build and Release DMS Android APK
 
 on:
   push:
     branches:
       - main
       - master
+    tags:
+      - 'v*'
   pull_request:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build-fdroid-release:
@@ -45,7 +47,11 @@ jobs:
             echo "KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
             echo "Using repository release signing keystore."
           else
-            echo "KEYSTORE_BASE64 secret not set; generating ephemeral CI keystore for build verification."
+            if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+              echo "::warning::KEYSTORE_BASE64 secret not set on tag release; signing with ephemeral CI keystore."
+            else
+              echo "KEYSTORE_BASE64 secret not set; generating ephemeral CI keystore for build verification."
+            fi
             EPHEMERAL_PASS="dms-ci-ephemeral-keystore"
             keytool -genkeypair -v \
               -keystore "$KEYSTORE_FILE" \
@@ -64,14 +70,43 @@ jobs:
       - name: Run unit tests and build signed F-Droid release APK
         run: gradle test assembleRelease -PdmsDistribution=fdroid --no-daemon
 
+      - name: Package versioned APK and SHA-256 checksum
+        run: |
+          mkdir -p release-dist
+          RAW_APK=$(find app/build/outputs/apk/release -maxdepth 1 -name '*.apk' | head -n 1)
+          if [ -z "$RAW_APK" ]; then
+            echo "Release APK not found."
+            exit 1
+          fi
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            VERSION_LABEL="${GITHUB_REF_NAME}"
+          else
+            VERSION_LABEL="v1.2.0-ci-${GITHUB_RUN_NUMBER}"
+          fi
+          OUT_APK="DMS-${VERSION_LABEL}-fdroid.apk"
+          cp "$RAW_APK" "release-dist/${OUT_APK}"
+          (cd release-dist && sha256sum "${OUT_APK}" > "${OUT_APK}.sha256")
+          echo "RELEASE_APK_PATH=release-dist/${OUT_APK}" >> "$GITHUB_ENV"
+          echo "RELEASE_SHA_PATH=release-dist/${OUT_APK}.sha256" >> "$GITHUB_ENV"
+          cat "release-dist/${OUT_APK}.sha256"
+
       - name: Clean up keystore file
         if: always()
         run: rm -f "${GITHUB_WORKSPACE}/my-upload-key.jks"
 
-      - name: Upload signed F-Droid release APK
+      - name: Upload signed F-Droid release APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: dms-fdroid-release-apk
-          path: app/build/outputs/apk/release/*.apk
+          path: release-dist/*
           if-no-files-found: error
           retention-days: 30
+
+      - name: Publish GitHub Release on version tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            ${{ env.RELEASE_APK_PATH }}
+            ${{ env.RELEASE_SHA_PATH }}

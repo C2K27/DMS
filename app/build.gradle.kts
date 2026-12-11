@@ -5,10 +5,9 @@ plugins {
   alias(libs.plugins.secrets)
 }
 
-// Compile-time distribution channel switch: pass -PdmsDistribution=play for Google Play builds
-// (hides external voluntary PayPal donation link). Defaults to "fdroid".
+// Compile-time distribution channel switch: pass -PdmsDistribution=play for Google Play builds.
+// Defaults to "fdroid".
 val dmsDistribution = (project.findProperty("dmsDistribution") as? String ?: "fdroid").lowercase()
-val enableVoluntaryDonations = dmsDistribution != "play"
 
 android {
   namespace = "io.github.c2k27.dms"
@@ -18,12 +17,11 @@ android {
     applicationId = "io.github.c2k27.dms"
     minSdk = 26
     targetSdk = 36
-    versionCode = 1
-    versionName = "1.0.0"
+    versionCode = 3
+    versionName = "1.2.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     buildConfigField("String", "DMS_DISTRIBUTION", "\"$dmsDistribution\"")
-    buildConfigField("boolean", "ENABLE_VOLUNTARY_DONATIONS", enableVoluntaryDonations.toString())
   }
 
   // Do not remove or modify these signingConfigs. They are necessary for building, installing,

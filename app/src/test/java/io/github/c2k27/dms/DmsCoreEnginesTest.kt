@@ -284,4 +284,138 @@ class DmsCoreEnginesTest {
             assertEquals(0.toByte(), scrubbed[i])
         }
     }
+
+    @Test
+    fun pinLockoutPolicyAppliesExponentialBackoffTiers() {
+        assertEquals(0L, io.github.c2k27.dms.core.storage.PinLockoutPolicy.computeLockoutDurationMs(0))
+        assertEquals(0L, io.github.c2k27.dms.core.storage.PinLockoutPolicy.computeLockoutDurationMs(4))
+        assertEquals(30_000L, io.github.c2k27.dms.core.storage.PinLockoutPolicy.computeLockoutDurationMs(5))
+        assertEquals(30_000L, io.github.c2k27.dms.core.storage.PinLockoutPolicy.computeLockoutDurationMs(7))
+        assertEquals(120_000L, io.github.c2k27.dms.core.storage.PinLockoutPolicy.computeLockoutDurationMs(8))
+        assertEquals(120_000L, io.github.c2k27.dms.core.storage.PinLockoutPolicy.computeLockoutDurationMs(9))
+        assertEquals(600_000L, io.github.c2k27.dms.core.storage.PinLockoutPolicy.computeLockoutDurationMs(10))
+        assertEquals(600_000L, io.github.c2k27.dms.core.storage.PinLockoutPolicy.computeLockoutDurationMs(25))
+
+        assertEquals(0L, io.github.c2k27.dms.core.storage.PinLockoutPolicy.remainingLockoutMs(1_000L, 1_500L))
+        assertEquals(5_000L, io.github.c2k27.dms.core.storage.PinLockoutPolicy.remainingLockoutMs(10_000L, 5_000L))
+    }
+
+    @Test
+    fun vaultCategoryFilterMatchesMimeTypesAccurately() {
+        val all = io.github.c2k27.dms.core.storage.VaultCategoryFilter.ALL
+        val photos = io.github.c2k27.dms.core.storage.VaultCategoryFilter.PHOTOS
+        val notes = io.github.c2k27.dms.core.storage.VaultCategoryFilter.NOTES
+        val docs = io.github.c2k27.dms.core.storage.VaultCategoryFilter.DOCS
+        val video = io.github.c2k27.dms.core.storage.VaultCategoryFilter.VIDEO
+
+        assertTrue(all.matches("application/octet-stream"))
+        assertTrue(photos.matches("image/jpeg"))
+        assertTrue(photos.matches("image/webp"))
+        assertFalse(photos.matches("video/mp4"))
+        assertTrue(notes.matches("text/plain"))
+        assertTrue(notes.matches("text/markdown"))
+        assertFalse(notes.matches("application/pdf"))
+        assertTrue(docs.matches("application/pdf"))
+        assertTrue(docs.matches("application/vnd.openxmlformats-officedocument.wordprocessingml.document"))
+        assertFalse(docs.matches("image/png"))
+        assertTrue(video.matches("video/mp4"))
+        assertFalse(video.matches("text/plain"))
+    }
+
+    @Test
+    fun primaryAndDuressPinHashesRemainDistinctAndVerifiable() {
+        val crypto = VaultCryptoEngine(InMemoryTestKeyProvider())
+        val primary = crypto.hashPin("135790")
+        val duress = crypto.hashPin("246801")
+
+        assertTrue(crypto.verifyPin("135790", primary.saltBase64, primary.hashBase64))
+        assertFalse(crypto.verifyPin("135790", duress.saltBase64, duress.hashBase64))
+        assertTrue(crypto.verifyPin("246801", duress.saltBase64, duress.hashBase64))
+        assertFalse(crypto.verifyPin("246801", primary.saltBase64, primary.hashBase64))
+    }
+
+    @Test
+    fun usbHidGuardDistinguishesBenignAudioFromCompositeSpoofAndTrustedHardware() {
+        assertEquals(
+            io.github.c2k27.dms.core.monitor.UsbHidThreatClass.BENIGN_AUDIO,
+            io.github.c2k27.dms.core.monitor.UsbHidGuard.classifyUsbInterfaces(
+                hasAudioInterface = true,
+                hasHidKeyboardInterface = false,
+                isTrusted = false
+            )
+        )
+        assertEquals(
+            io.github.c2k27.dms.core.monitor.UsbHidThreatClass.COMPOSITE_AUDIO_HID_SPOOF,
+            io.github.c2k27.dms.core.monitor.UsbHidGuard.classifyUsbInterfaces(
+                hasAudioInterface = true,
+                hasHidKeyboardInterface = true,
+                isTrusted = false
+            )
+        )
+        assertEquals(
+            io.github.c2k27.dms.core.monitor.UsbHidThreatClass.UNTRUSTED_HID_KEYBOARD,
+            io.github.c2k27.dms.core.monitor.UsbHidGuard.classifyUsbInterfaces(
+                hasAudioInterface = false,
+                hasHidKeyboardInterface = true,
+                isTrusted = false
+            )
+        )
+        assertEquals(
+            io.github.c2k27.dms.core.monitor.UsbHidThreatClass.TRUSTED_HARDWARE,
+            io.github.c2k27.dms.core.monitor.UsbHidGuard.classifyUsbInterfaces(
+                hasAudioInterface = true,
+                hasHidKeyboardInterface = true,
+                isTrusted = true
+            )
+        )
+    }
+
+    @Test
+    fun keystrokeBurstDetectorIgnoresHumanTypingAndCatchesRubberDuckyInjection() {
+        val detector = io.github.c2k27.dms.core.monitor.KeystrokeBurstDetector()
+
+        // Software IME / virtual keyboard (deviceId <= 0) must never trigger
+        for (i in 0 until 20) {
+            assertFalse(detector.recordHardwareKeyDown(timestampMillis = 1000L + i * 5L, deviceId = -1))
+        }
+
+        // Fast human typing (~100ms per key = ~120 WPM) must never trigger
+        for (i in 0 until 15) {
+            assertFalse(detector.recordHardwareKeyDown(timestampMillis = 5000L + i * 100L, deviceId = 7))
+        }
+
+        // Automated Rubber Ducky burst (10 keys at 10ms intervals = 100 keys/sec) must trigger
+        var triggered = false
+        for (i in 0 until 10) {
+            if (detector.recordHardwareKeyDown(timestampMillis = 20_000L + i * 10L, deviceId = 9)) {
+                triggered = true
+            }
+        }
+        assertTrue(triggered)
+    }
+
+    @Test
+    fun badUsbPolicyRespectsAutoLockVsAlertOnlyAndNeverAutoErases() {
+        val spoofEvent = SignalEvent(SignalType.BADUSB_COMPOSITE_SPOOF, isSimulated = true)
+        val risk = riskEngine.evaluateSignals(listOf(spoofEvent), spoofEvent)
+        assertEquals(RiskLevel.HIGH, risk.level)
+
+        val autoLockDecision = policyEngine.evaluate(
+            DmsPolicyConfig(badUsbGuardEnabled = true, badUsbAutoLockEnabled = true),
+            spoofEvent,
+            risk
+        )
+        assertTrue(autoLockDecision.actions.contains(PolicyAction.LOCK_VAULT))
+        assertTrue(autoLockDecision.actions.contains(PolicyAction.GENERATE_LOCAL_ALERT))
+        assertFalse(autoLockDecision.actions.contains(PolicyAction.CRYPTOGRAPHIC_VAULT_ERASE))
+
+        val alertOnlyDecision = policyEngine.evaluate(
+            DmsPolicyConfig(badUsbGuardEnabled = true, badUsbAutoLockEnabled = false),
+            spoofEvent,
+            risk
+        )
+        assertFalse(alertOnlyDecision.actions.contains(PolicyAction.LOCK_VAULT))
+        assertTrue(alertOnlyDecision.actions.contains(PolicyAction.GENERATE_LOCAL_ALERT))
+        assertFalse(alertOnlyDecision.actions.contains(PolicyAction.CRYPTOGRAPHIC_VAULT_ERASE))
+    }
 }

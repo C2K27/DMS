@@ -103,6 +103,18 @@ private val SIMULATION_SCENARIOS = listOf(
         signals = { listOf(SignalEvent(SignalType.ADB_ENABLED_CHANGE, detail = "SIM_ADB_ON", isSimulated = true)) }
     ),
     SimScenarioSpec(
+        id = "badusb_audio_spoof",
+        title = "BadUSB: Spoofed USB-C Headphone (Audio + HID)",
+        subtitle = "Simulates a USB accessory claiming Audio while exposing a hidden HID keyboard",
+        signals = { listOf(SignalEvent(SignalType.BADUSB_COMPOSITE_SPOOF, detail = "SIM_USB:DEAD:BEEF AUDIO+HID_KEYBOARD", isSimulated = true)) }
+    ),
+    SimScenarioSpec(
+        id = "badusb_burst",
+        title = "Rubber Ducky Hardware Keystroke Burst",
+        subtitle = "Simulates superhuman external HID keystroke injection (>=10 keys in <250ms)",
+        signals = { listOf(SignalEvent(SignalType.BADUSB_INJECTION_BURST, detail = "SIM_HID_BURST", isSimulated = true)) }
+    ),
+    SimScenarioSpec(
         id = "device_restart",
         title = "Unexpected Device Restart / Direct Boot",
         subtitle = "Verifies vault stays locked and requires fresh auth after reboot",

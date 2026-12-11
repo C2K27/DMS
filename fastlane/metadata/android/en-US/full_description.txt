@@ -1,14 +1,18 @@
-DMS is a 100% offline, open-source Android security application combining a hardware-backed encrypted vault, automatic file metadata scrubbing, local threat signal monitoring, and configurable inactivity protection timers.
+DMS is a 100% offline, open-source Android security application combining a hardware-backed encrypted vault, in-app RAM-only photo, PDF, and encrypted note viewers, zero-gallery direct camera capture, Share-to-DMS encrypted import, BadUSB / spoofed USB HID defense, Duress PIN protection, and local threat monitoring.
 
 Key capabilities:
-- Encrypted Vault: Protects copies of photos, videos, documents, and files using per-file AES-256-GCM keys wrapped by AndroidKeyStore (StrongBox/TEE when available) with BiometricPrompt and salted PBKDF2 PIN authentication.
-- Automatic Metadata Stripping: Strips EXIF, GPS coordinates, camera tags, timestamps, and document author metadata before encryption and randomizes internal vault filenames.
-- Offline Signal Monitoring & Risk Assessment: Evaluates airplane mode duration thresholds, USB data/computer connections (ignoring ordinary wall charging), USB debugging changes, and unexpected restarts locally without network access.
-- Protection Timers & Emergency Panic Control: Supports reversible Level 1 lockdown (lock vault, zero RAM session keys, clear clipboard and temporary cache) and confirmed Level 2A cryptographic vault key erasure.
-- Portable .dmsvault Backups: Exports AES-256-GCM encrypted backup containers via Storage Access Framework to local storage or USB OTG drives, with SHA-256 integrity checks, non-destructive restoration testing, and 24-word/hex recovery keys.
-- Simulation & Testing Mode: Safely tests risk scoring and policy rules in a dry-run sandbox without modifying real vault data.
+- Encrypted Vault: Protects copies of photos, videos, PDFs, documents, notes, and files using per-file AES-256-GCM keys wrapped by AndroidKeyStore (StrongBox/TEE when available) with BiometricPrompt and salted PBKDF2 PIN authentication.
+- RAM-Only Photo, PDF & Note Viewers: View encrypted photos, render encrypted PDFs via an immediately unlinked private file descriptor (zero external viewer handoff), and create or edit encrypted notes strictly inside DMS. Plaintext buffers and bitmaps are recycled and zeroed automatically on close, lock, or backgrounding.
+- Zero-Gallery Direct Vault Camera & Share-to-DMS Import: Capture full-resolution photos directly into private cache, strip EXIF/GPS, seal into AES-256-GCM, and shred the temp file—never touching DCIM/Gallery and requiring zero CAMERA runtime permission. Share files or text from any app into a locked-safe volatile import queue.
+- BadUSB / Rubber Ducky & Spoofed HID Guard: Inspects attached USB interface classes to catch composite Audio+HID keyboard spoofs (e.g., Rubber Ducky disguised as USB-C headphones), untrusted external hardware keyboards, and superhuman hardware keystroke injection bursts inside DMS, while ignoring ordinary wall chargers, audio-only headphones, and user-allowlisted keyboards.
+- Split App-Switcher & Screenshot Privacy: Independent toggles for Hide in App Switcher (Android 13+ native Recents blanking + Android 8.0–16 OLED focus-loss privacy curtain) and Block Screenshots (FLAG_SECURE).
+- Duress PIN & Brute-Force Lockout Backoff: Optional secondary Duress PIN defaulting to a plausible empty decoy vault, or opt-in confirmed silent cryptographic erasure, plus persisted exponential PIN lockout delays (30s, 2m, 10m).
+- Offline Signal Monitoring, Quick Settings Tile & Portable .dmsvault Backups: Evaluates airplane mode duration, USB data connections, ADB changes, and unexpected restarts locally; includes one-tap Level 1 Quick Settings lockdown, Simulation Mode, and AES-256-GCM .dmsvault backups with 24-word/hex recovery keys.
 
 Privacy & compliance:
-- Zero internet permission, zero accounts, zero analytics, and zero proprietary Google Play Services or Firebase SDKs.
+- Zero internet permission, zero camera permission, zero accounts, zero analytics, and zero proprietary Google Play Services or Firebase SDKs.
 - Local encrypted audit logs store generic event codes and UTC timestamps only.
 - Optional Device Admin / Device Owner controls are strictly separated from standard vault erasure.
+
+Voluntary support:
+DMS is free, open-source software with no ads, no paywalls, and no in-app donation prompts. Voluntary support (unlocks no features): https://www.paypal.me/SiginaXO

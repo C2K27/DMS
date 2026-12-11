@@ -1,0 +1,5 @@
+DMS v1.2.0:
+- Added BadUSB / Rubber Ducky HID Guard: detects spoofed Audio+HID USB-C headphones, untrusted external keyboards, and automated keystroke injection bursts inside DMS, with one-tap Trusted Hardware allowlisting and Auto-Lock or Alert-Only modes.
+- Split Screen & Recents Privacy settings into independent Hide in App Switcher (Android 13+ native Recents blanking + Android 8.0–16 OLED focus curtain) and Block Screenshots (FLAG_SECURE) toggles.
+- Added in-app RAM-only PDF viewer using Android PdfRenderer over an unlinked private file descriptor (zero external viewer handoff).
+- Added zero-gallery Direct Vault Camera capture (private cache -> EXIF scrub -> AES-256-GCM seal -> temp shred, zero CAMERA runtime permission) and Share-to-DMS encrypted import queue.

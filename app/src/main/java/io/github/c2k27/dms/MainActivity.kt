@@ -1,27 +1,36 @@
 package io.github.c2k27.dms
 
 import android.Manifest
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.hardware.input.InputManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.view.InputDevice
+import android.view.KeyEvent
 import android.view.WindowManager
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
+import androidx.core.content.IntentCompat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -70,6 +79,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -86,8 +96,11 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import io.github.c2k27.dms.core.crypto.BiometricAuthHelper
 import io.github.c2k27.dms.core.monitor.DmsMonitoringService
+import io.github.c2k27.dms.core.monitor.KeystrokeBurstDetector
+import io.github.c2k27.dms.core.monitor.UsbHidGuard
 import io.github.c2k27.dms.core.storage.ProtectionStatus
 import io.github.c2k27.dms.ui.DmsViewModel
+import io.github.c2k27.dms.ui.PendingShareItem
 import io.github.c2k27.dms.ui.components.BadgeTone
 import io.github.c2k27.dms.ui.components.DmsLogoMark
 import io.github.c2k27.dms.ui.components.StatusBadge
@@ -136,31 +149,181 @@ private val PRIMARY_TABS = listOf(
 
 class MainActivity : FragmentActivity() {
 
+    private val dmsViewModel: DmsViewModel by viewModels()
+    private val keystrokeBurstDetector = KeystrokeBurstDetector()
+    private val isWindowFocusedState = mutableStateOf(true)
+    private val pendingOpenVaultRouteState = mutableStateOf(false)
+
+    private var inputManager: InputManager? = null
+    private val inputDeviceListener = object : InputManager.InputDeviceListener {
+        override fun onInputDeviceAdded(deviceId: Int) {
+            val device = inputManager?.getInputDevice(deviceId) ?: return
+            val trusted = dmsViewModel.uiState.value.policy.trustedUsbDeviceIds
+            val inspected = UsbHidGuard.inspectInputDevice(device, trusted)
+            if (inspected != null) {
+                dmsViewModel.onExternalHardwareKeyboardAttached(
+                    deviceIdKey = inspected.deviceIdKey,
+                    label = inspected.label
+                )
+            } else {
+                dmsViewModel.refreshConnectedHardware()
+            }
+        }
+
+        override fun onInputDeviceRemoved(deviceId: Int) {
+            keystrokeBurstDetector.reset()
+            dmsViewModel.refreshConnectedHardware()
+        }
+
+        override fun onInputDeviceChanged(deviceId: Int) {
+            dmsViewModel.refreshConnectedHardware()
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.BLACK),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.BLACK)
         )
-        // Enforce FLAG_SECURE by default until policy state updates it
+        // Enforce FLAG_SECURE + Recents privacy by default until policy state updates them
         window.setFlags(
             WindowManager.LayoutParams.FLAG_SECURE,
             WindowManager.LayoutParams.FLAG_SECURE
         )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            setRecentsScreenshotEnabled(false)
+        }
+
+        inputManager = getSystemService(Context.INPUT_SERVICE) as? InputManager
+        handleIncomingShareIntent(intent)
 
         setContent {
             DmsTheme {
                 DmsRootApp(
                     activity = this,
-                    onUpdateFlagSecure = { enabled ->
-                        if (enabled) {
+                    viewModel = dmsViewModel,
+                    isWindowFocused = isWindowFocusedState.value,
+                    openVaultRequested = pendingOpenVaultRouteState.value,
+                    onOpenVaultRequestHandled = { pendingOpenVaultRouteState.value = false },
+                    onHardwareKeyEvent = { nativeEvent -> handleHardwareKeyEvent(nativeEvent) },
+                    onUpdateScreenPrivacy = { blockScreenshots, hideInAppSwitcher ->
+                        if (blockScreenshots) {
                             window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
                         } else {
                             window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
                         }
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            setRecentsScreenshotEnabled(!hideInAppSwitcher)
+                        }
                     }
                 )
             }
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        try {
+            inputManager?.registerInputDeviceListener(inputDeviceListener, null)
+        } catch (_: Exception) {
+        }
+        dmsViewModel.refreshConnectedHardware()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        try {
+            inputManager?.unregisterInputDeviceListener(inputDeviceListener)
+        } catch (_: Exception) {
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        isWindowFocusedState.value = hasFocus
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncomingShareIntent(intent)
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        if (event != null && handleHardwareKeyEvent(event)) {
+            return true
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
+    /**
+     * Hardware keystroke-burst interceptor (Rubber Ducky / BadUSB guard).
+     * Strictly inspects physical external hardware keyboards (`deviceId > 0`, non-virtual);
+     * normal software keyboards and human typing speeds are never affected.
+     */
+    private fun handleHardwareKeyEvent(event: KeyEvent): Boolean {
+        val policy = dmsViewModel.uiState.value.policy
+        if (policy.badUsbGuardEnabled &&
+            event.action == KeyEvent.ACTION_DOWN &&
+            event.deviceId > 0
+        ) {
+            val device = event.device ?: return false
+            val isExternalKeyboard = !device.isVirtual &&
+                (device.sources and InputDevice.SOURCE_KEYBOARD) == InputDevice.SOURCE_KEYBOARD
+            if (isExternalKeyboard) {
+                val deviceKey = UsbHidGuard.formatInputDeviceKey(
+                    device.vendorId,
+                    device.productId,
+                    device.descriptor
+                )
+                if (!policy.trustedUsbDeviceIds.contains(deviceKey)) {
+                    val burstDetected = keystrokeBurstDetector.recordHardwareKeyDown(
+                        timestampMillis = event.eventTime,
+                        deviceId = event.deviceId
+                    )
+                    if (burstDetected) {
+                        dmsViewModel.onHardwareKeystrokeBurstDetected(deviceKey)
+                        if (policy.badUsbAutoLockEnabled) {
+                            return true // Swallow automated injected keystroke immediately
+                        }
+                    }
+                }
+            }
+        }
+        return false
+    }
+
+    private fun handleIncomingShareIntent(incoming: Intent?) {
+        if (incoming == null) return
+        val action = incoming.action ?: return
+        val items = mutableListOf<PendingShareItem>()
+        when (action) {
+            Intent.ACTION_SEND -> {
+                val streamUri = IntentCompat.getParcelableExtra(incoming, Intent.EXTRA_STREAM, Uri::class.java)
+                val sharedText = incoming.getStringExtra(Intent.EXTRA_TEXT)
+                val subject = incoming.getStringExtra(Intent.EXTRA_SUBJECT)?.takeIf { it.isNotBlank() }
+                    ?: "Shared Note"
+                if (streamUri != null) {
+                    val mime = incoming.type ?: contentResolver.getType(streamUri) ?: "application/octet-stream"
+                    items.add(PendingShareItem.SharedUri(streamUri, mime))
+                } else if (!sharedText.isNullOrBlank()) {
+                    items.add(PendingShareItem.SharedText(subject, sharedText))
+                }
+            }
+            Intent.ACTION_SEND_MULTIPLE -> {
+                val uris = IntentCompat.getParcelableArrayListExtra(incoming, Intent.EXTRA_STREAM, Uri::class.java)
+                uris?.forEach { uri ->
+                    val mime = contentResolver.getType(uri) ?: incoming.type ?: "application/octet-stream"
+                    items.add(PendingShareItem.SharedUri(uri, mime))
+                }
+            }
+        }
+        if (items.isNotEmpty()) {
+            dmsViewModel.enqueueSharedItems(items)
+            pendingOpenVaultRouteState.value = true
+            // Clear action so orientation changes do not re-enqueue the same intent
+            incoming.action = Intent.ACTION_MAIN
         }
     }
 }
@@ -169,8 +332,12 @@ class MainActivity : FragmentActivity() {
 @Composable
 private fun DmsRootApp(
     activity: FragmentActivity,
-    onUpdateFlagSecure: (Boolean) -> Unit,
-    viewModel: DmsViewModel = viewModel()
+    viewModel: DmsViewModel,
+    isWindowFocused: Boolean,
+    openVaultRequested: Boolean,
+    onOpenVaultRequestHandled: () -> Unit,
+    onHardwareKeyEvent: (KeyEvent) -> Boolean,
+    onUpdateScreenPrivacy: (blockScreenshots: Boolean, hideInAppSwitcher: Boolean) -> Unit
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val navController = rememberNavController()
@@ -178,6 +345,7 @@ private fun DmsRootApp(
     val currentRoute = backStackEntry?.destination?.route ?: DmsRoutes.DASHBOARD
     val snackbarHostState = remember { SnackbarHostState() }
     var overflowExpanded by remember { mutableStateOf(false) }
+    var isLifecyclePaused by remember { mutableStateOf(false) }
 
     val isSecondaryScreen = currentRoute in setOf(
         DmsRoutes.BACKUP,
@@ -185,9 +353,45 @@ private fun DmsRootApp(
         DmsRoutes.SETTINGS
     )
 
-    // Sync FLAG_SECURE window protection
-    LaunchedEffect(state.policy.flagSecureEnabled) {
-        onUpdateFlagSecure(state.policy.flagSecureEnabled)
+    // Clear volatile RAM photo/PDF/note viewer buffers and decoy session if app backgrounds,
+    // and track ON_PAUSE/ON_RESUME for the immediate OLED app-switcher privacy curtain.
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            when (event) {
+                androidx.lifecycle.Lifecycle.Event.ON_PAUSE -> isLifecyclePaused = true
+                androidx.lifecycle.Lifecycle.Event.ON_RESUME -> isLifecyclePaused = false
+                androidx.lifecycle.Lifecycle.Event.ON_STOP -> {
+                    isLifecyclePaused = true
+                    viewModel.onAppBackgrounded()
+                }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    // Sync split Screen Privacy & App-Switcher Recents flags dynamically
+    LaunchedEffect(state.policy.blockScreenshotsEnabled, state.policy.hideInAppSwitcherEnabled) {
+        onUpdateScreenPrivacy(
+            state.policy.blockScreenshotsEnabled,
+            state.policy.hideInAppSwitcherEnabled
+        )
+    }
+
+    // Navigate directly to Vault when launched via Share-to-DMS
+    LaunchedEffect(openVaultRequested) {
+        if (openVaultRequested) {
+            navController.navigate(DmsRoutes.VAULT) {
+                popUpTo(navController.graph.findStartDestination().id) {
+                    saveState = true
+                }
+                launchSingleTop = true
+                restoreState = true
+            }
+            onOpenVaultRequestHandled()
+        }
     }
 
     // Request POST_NOTIFICATIONS on Android 13+ when monitoring is enabled
@@ -271,7 +475,12 @@ private fun DmsRootApp(
         ProtectionStatus.ATTENTION -> BadgeTone.CRIMSON
     }
 
-    BoxWithConstraints(modifier = Modifier.fillMaxSize().background(DmsBackground)) {
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(DmsBackground)
+            .onPreviewKeyEvent { keyEvent -> onHardwareKeyEvent(keyEvent.nativeKeyEvent) }
+    ) {
         val useNavigationRail = maxWidth >= 600.dp
 
         Scaffold(
@@ -531,7 +740,16 @@ private fun DmsRootApp(
                                 },
                                 onLockVault = { viewModel.lockVaultNow() },
                                 onImportUri = { viewModel.importFileIntoVault(it) },
-                                onPreviewItem = { viewModel.openTemporaryDecryptedPreview(it) },
+                                onPrepareCameraCapture = { viewModel.preparePrivateCameraCapture() },
+                                onCameraCaptureComplete = { file, ok -> viewModel.onPrivateCameraCaptureComplete(file, ok) },
+                                onImportPendingShares = { viewModel.importPendingSharedItems() },
+                                onDiscardPendingShares = { viewModel.discardPendingSharedItems() },
+                                onNewNote = { viewModel.openNewNoteEditor() },
+                                onSearchQueryChange = { viewModel.setVaultSearchQuery(it) },
+                                onCategoryFilterChange = { viewModel.setVaultCategoryFilter(it) },
+                                onPreviewItem = { viewModel.openVaultItem(it) },
+                                onCloseViewer = { viewModel.closeSecureViewer() },
+                                onSaveNote = { existing, title, body -> viewModel.saveEncryptedNote(existing, title, body) },
                                 onExportDecryptedItem = { item, uri -> viewModel.exportDecryptedCopy(item, uri) },
                                 onEraseSingleItem = { viewModel.eraseSingleVaultFile(it) },
                                 onEraseEntireVault = { viewModel.triggerVaultCryptographicErasure("VAULT_MANUAL_FULL_ERASE") }
@@ -543,7 +761,9 @@ private fun DmsRootApp(
                                 state = state,
                                 onUpdatePolicy = { viewModel.updatePolicy(it) },
                                 onToggleAirplaneResponse = { viewModel.toggleAirplaneResponse(it) },
-                                onRefreshAssessment = { viewModel.refreshSecurityAssessment() }
+                                onRefreshAssessment = { viewModel.refreshSecurityAssessment() },
+                                onTrustUsbDevice = { viewModel.trustUsbDevice(it) },
+                                onRevokeTrustedUsbDevice = { viewModel.revokeTrustedUsbDevice(it) }
                             )
                         }
 
@@ -580,6 +800,9 @@ private fun DmsRootApp(
                                 state = state,
                                 onUpdatePolicy = { viewModel.updatePolicy(it) },
                                 onConfigurePin = { viewModel.configurePin(it) },
+                                onConfigureDuressPin = { pin, mode -> viewModel.configureDuressPin(pin, mode) },
+                                onUpdateDuressMode = { viewModel.updateDuressActionMode(it) },
+                                onRemoveDuressPin = { viewModel.removeDuressPin() },
                                 onRequestDeviceAdmin = {
                                     val app = activity.application as DmsApplication
                                     deviceAdminLauncher.launch(app.protectionEngine.createEnableDeviceAdminIntent())
@@ -590,6 +813,30 @@ private fun DmsRootApp(
                             )
                         }
                     }
+                }
+            }
+        }
+
+        // OLED App-Switcher / Focus-Loss Privacy Curtain (covers entire window across Android 8.0–16)
+        if (state.policy.hideInAppSwitcherEnabled && (isLifecyclePaused || !isWindowFocused)) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(DmsPureBlack)
+                    .testTag("privacy_recents_curtain"),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    DmsLogoMark(size = 44.dp)
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(
+                        text = "DMS · PROTECTED",
+                        color = DmsTextSecondary,
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp,
+                        letterSpacing = 1.5.sp
+                    )
                 }
             }
         }

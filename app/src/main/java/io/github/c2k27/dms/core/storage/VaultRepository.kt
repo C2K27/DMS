@@ -167,6 +167,181 @@ class VaultRepository(
         }
     }
 
+    /**
+     * Allocates a private app-cache capture target for Android's TakePicture contract so captured
+     * photos never touch public DCIM/Gallery storage and require zero CAMERA runtime permissions.
+     */
+    fun createPrivateCameraCaptureTarget(): Pair<File, Uri> {
+        val captureDir = File(context.cacheDir, "dms_camera_capture").apply { mkdirs() }
+        val tempFile = File(captureDir, "cap_${MetadataSanitizer.randomHex(8)}.jpg")
+        val uri = FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            tempFile
+        )
+        return tempFile to uri
+    }
+
+    /**
+     * Strips EXIF/GPS metadata from the private camera capture file, seals it into the encrypted
+     * vault as a randomized `.dmsenc` object, and unconditionally overwrites + deletes the temp file.
+     */
+    suspend fun importPrivateCameraCapture(tempFile: File): Result<VaultItem> =
+        withContext(Dispatchers.IO) {
+            try {
+                if (!tempFile.exists() || tempFile.length() <= 0L) {
+                    return@withContext Result.failure(IllegalStateException("Camera capture file was empty."))
+                }
+                val id = MetadataSanitizer.randomHex(16)
+                val randomDiskName = "${MetadataSanitizer.randomHex(16)}.dmsenc"
+                val opaqueAlias = "OBJ-${id.take(8).uppercase()}"
+                val displayName = "VAULT-CAM-${id.take(6).uppercase()}.jpg"
+                val vaultDir = File(context.filesDir, "dms_vault").apply { mkdirs() }
+                val destFile = File(vaultDir, randomDiskName)
+
+                val sanitized = FileInputStream(tempFile).use { stream ->
+                    MetadataSanitizer.sanitizeToTempFile(context, stream, "image/jpeg")
+                }
+
+                val encrypted = try {
+                    FileInputStream(sanitized.sanitizedTempFile).use { cleanStream ->
+                        cryptoEngine.encryptFileToVault(cleanStream, destFile)
+                    }
+                } finally {
+                    MetadataSanitizer.overwriteAndDelete(sanitized.sanitizedTempFile)
+                }
+
+                val metaJson = JSONObject().apply {
+                    put("label", displayName)
+                    put("mimeType", "image/jpeg")
+                    put("scrub", "CAMERA_EXIF_STRIPPED")
+                }.toString()
+                val encryptedMeta = cryptoEngine.encryptVaultMetadata(metaJson)
+                val nextSeq = vaultFileDao.getMaxSequenceOrder() + 1L
+
+                val entity = VaultFileEntity(
+                    id = id,
+                    opaqueAlias = opaqueAlias,
+                    encryptedFileName = randomDiskName,
+                    sizeBytes = encrypted.sizeBytes,
+                    wrappedKeyBase64 = encrypted.wrappedKeyBase64,
+                    keyIvBase64 = encrypted.keyIvBase64,
+                    fileIvBase64 = encrypted.fileIvBase64,
+                    encryptedMetadataBase64 = encryptedMeta.ciphertextBase64,
+                    metadataIvBase64 = encryptedMeta.ivBase64,
+                    sha256Hash = encrypted.sha256Hex,
+                    sequenceOrder = nextSeq,
+                    erased = false
+                )
+                vaultFileDao.insert(entity)
+
+                auditEngine.recordEvent(
+                    eventCode = "VAULT_CAMERA_SEALED",
+                    riskLevel = RiskLevel.LOW,
+                    actionTaken = "ZERO_GALLERY_SEAL",
+                    detail = "CODE=CAMERA_EXIF_STRIPPED · ALGO=AES256_GCM"
+                )
+                Result.success(VaultItem(entity, displayName, "image/jpeg", "CAMERA_EXIF_STRIPPED"))
+            } catch (e: Exception) {
+                Result.failure(e)
+            } finally {
+                MetadataSanitizer.overwriteAndDelete(tempFile)
+            }
+        }
+
+    fun shredTempCaptureFile(tempFile: File) {
+        MetadataSanitizer.overwriteAndDelete(tempFile)
+    }
+
+    /**
+     * Seals a new UTF-8 note directly into the AES-256-GCM encrypted vault as a standard
+     * randomized `.dmsenc` object (`text/plain`), zeroing plaintext bytes immediately.
+     */
+    suspend fun createEncryptedNote(title: String, body: String): Result<VaultItem> =
+        withContext(Dispatchers.IO) {
+            val cleanTitle = title.trim().ifBlank { "Untitled Note" }.let {
+                if (it.endsWith(".txt", ignoreCase = true)) it else "$it.txt"
+            }
+            val bytes = body.toByteArray(Charsets.UTF_8)
+            try {
+                val res = importDecryptedBytes(
+                    originalName = cleanTitle,
+                    mimeType = "text/plain",
+                    bytes = bytes,
+                    sanitizationCode = "NATIVE_NOTE_SEALED"
+                )
+                if (res.isSuccess) {
+                    auditEngine.recordEvent(
+                        eventCode = "VAULT_NOTE_SAVED",
+                        riskLevel = RiskLevel.LOW,
+                        actionTaken = "NOTE_SEALED",
+                        detail = "NATIVE_TEXT_SEALED · ALGO=AES256_GCM"
+                    )
+                }
+                res
+            } finally {
+                java.util.Arrays.fill(bytes, 0.toByte())
+            }
+        }
+
+    /**
+     * Atomically updates an existing encrypted note by sealing a new randomized `.dmsenc` file,
+     * replacing the Room record, and overwriting + deleting the superseded ciphertext blob.
+     */
+    suspend fun updateEncryptedNote(
+        existing: VaultItem,
+        newTitle: String,
+        newBody: String
+    ): Result<VaultItem> = withContext(Dispatchers.IO) {
+        val cleanTitle = newTitle.trim().ifBlank { existing.displayLabel }
+        val bytes = newBody.toByteArray(Charsets.UTF_8)
+        try {
+            val newDiskName = "${MetadataSanitizer.randomHex(16)}.dmsenc"
+            val vaultDir = File(context.filesDir, "dms_vault").apply { mkdirs() }
+            val destFile = File(vaultDir, newDiskName)
+
+            val encrypted = bytes.inputStream().use { stream ->
+                cryptoEngine.encryptFileToVault(stream, destFile)
+            }
+            val metaJson = JSONObject().apply {
+                put("label", cleanTitle)
+                put("mimeType", existing.mimeType.ifBlank { "text/plain" })
+                put("scrub", "NATIVE_NOTE_SEALED")
+            }.toString()
+            val encryptedMeta = cryptoEngine.encryptVaultMetadata(metaJson)
+
+            val updatedEntity = existing.entity.copy(
+                encryptedFileName = newDiskName,
+                sizeBytes = encrypted.sizeBytes,
+                wrappedKeyBase64 = encrypted.wrappedKeyBase64,
+                keyIvBase64 = encrypted.keyIvBase64,
+                fileIvBase64 = encrypted.fileIvBase64,
+                encryptedMetadataBase64 = encryptedMeta.ciphertextBase64,
+                metadataIvBase64 = encryptedMeta.ivBase64,
+                sha256Hash = encrypted.sha256Hex
+            )
+            vaultFileDao.insert(updatedEntity)
+
+            // Overwrite and remove the old ciphertext blob
+            val oldFile = resolveVaultFile(existing.entity)
+            if (oldFile.exists() && oldFile.name != newDiskName) {
+                MetadataSanitizer.overwriteAndDelete(oldFile)
+            }
+
+            auditEngine.recordEvent(
+                eventCode = "VAULT_NOTE_UPDATED",
+                riskLevel = RiskLevel.LOW,
+                actionTaken = "NOTE_RESEALED",
+                detail = "NATIVE_TEXT_RESEALED · ALGO=AES256_GCM"
+            )
+            Result.success(VaultItem(updatedEntity, cleanTitle, existing.mimeType, "NATIVE_NOTE_SEALED"))
+        } catch (e: Exception) {
+            Result.failure(e)
+        } finally {
+            java.util.Arrays.fill(bytes, 0.toByte())
+        }
+    }
+
     suspend fun decryptToBytes(entity: VaultFileEntity): ByteArray = withContext(Dispatchers.IO) {
         val out = ByteArrayOutputStream()
         cryptoEngine.decryptVaultFile(

@@ -19,4 +19,5 @@
     <string name="cd_dms_logo">DMS ghost security emblem</string>
     <string name="cd_overflow_menu">More security tools</string>
     <string name="cd_navigate_back">Navigate back</string>
+    <string name="qs_tile_lockdown_label">DMS Lockdown</string>
 </resources>
