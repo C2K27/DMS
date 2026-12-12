@@ -1,4 +1,6 @@
 DMS (Work in Progress)
+
+
 DMS is an offline, open source Android security app (io.github.c2k27.dms, Android 8.0 to 16) currently in development. It gives you an encrypted vault for files and notes, in app RAM only viewers, direct vault camera capture, USB HID defense, Duress PIN options, and portable encrypted backups.
 The app uses no internet permission, no camera permission, no accounts, no tracking, and no Google Play Services or Firebase SDKs.
 Download and Install
