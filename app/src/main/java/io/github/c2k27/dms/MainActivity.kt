@@ -817,7 +817,7 @@ private fun DmsRootApp(
             }
         }
 
-        // OLED App-Switcher / Focus-Loss Privacy Curtain (covers entire window across Android 8.0–16)
+        // OLED App-Switcher / Focus-Loss Privacy Curtain (covers entire window across Android 8.0-16)
         if (state.policy.hideInAppSwitcherEnabled && (isLifecyclePaused || !isWindowFocused)) {
             Box(
                 modifier = Modifier

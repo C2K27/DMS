@@ -393,7 +393,7 @@ fun DashboardScreen(
                     DmsToggleRow(
                         title = "Lock Device Screen (Device Admin)",
                         subtitle = if (state.isDeviceAdminActive) {
-                            "Device Admin active — invokes lockNow()"
+                            "Device Admin active: invokes lockNow()"
                         } else {
                             "Requires optional Device Admin enabled in Settings"
                         },

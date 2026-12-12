@@ -288,7 +288,7 @@ class DmsViewModel(application: Application) : AndroidViewModel(application) {
                 )
             )
             statusMessageFlow.value = if (policy.badUsbAutoLockEnabled) {
-                "Untrusted hardware keyboard ($deviceIdKey) detected — vault locked."
+                "Untrusted hardware keyboard ($deviceIdKey) detected. Vault locked."
             } else {
                 "Alert: untrusted hardware keyboard ($deviceIdKey) attached."
             }
@@ -781,7 +781,7 @@ class DmsViewModel(application: Application) : AndroidViewModel(application) {
     fun enqueueSharedItems(items: List<PendingShareItem>) {
         if (items.isEmpty()) return
         pendingSharedItemsFlow.value = items
-        statusMessageFlow.value = "${items.size} shared item(s) queued — unlock vault to review & encrypt."
+        statusMessageFlow.value = "${items.size} shared item(s) queued. Unlock vault to review & encrypt."
     }
 
     fun discardPendingSharedItems() {

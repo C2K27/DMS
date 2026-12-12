@@ -123,7 +123,7 @@ fun SettingsScreen(
                 )
                 DmsToggleRow(
                     title = "Hide App in App Switcher (Recents)",
-                    subtitle = "Blanks preview on Android 13+ (setRecentsScreenshotEnabled) and engages an immediate OLED privacy curtain on pause/focus loss across Android 8.0–16",
+                    subtitle = "Blanks preview on Android 13+ (setRecentsScreenshotEnabled) and engages an immediate OLED privacy curtain on pause/focus loss across Android 8.0-16",
                     checked = state.policy.hideInAppSwitcherEnabled,
                     onCheckedChange = { enabled ->
                         onUpdatePolicy { it.copy(hideInAppSwitcherEnabled = enabled) }
@@ -132,7 +132,7 @@ fun SettingsScreen(
                 )
                 DmsToggleRow(
                     title = "Block Screenshots & Screen Recording",
-                    subtitle = "Enforces FLAG_SECURE dynamically. Note: Android 8–12 also relies on FLAG_SECURE to block system Recents snapshots",
+                    subtitle = "Enforces FLAG_SECURE dynamically. Note: Android 8-12 also relies on FLAG_SECURE to block system Recents snapshots",
                     checked = state.policy.blockScreenshotsEnabled,
                     onCheckedChange = { enabled ->
                         onUpdatePolicy {
@@ -537,7 +537,7 @@ fun SettingsScreen(
                     OutlinedTextField(
                         value = newPin,
                         onValueChange = { if (it.length <= 16 && it.all(Char::isDigit)) newPin = it },
-                        label = { Text("New PIN (4–16 digits)", fontFamily = JetBrainsMonoFontFamily, fontSize = 12.sp) },
+                        label = { Text("New PIN (4-16 digits)", fontFamily = JetBrainsMonoFontFamily, fontSize = 12.sp) },
                         singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
@@ -599,14 +599,14 @@ fun SettingsScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "Must be 6–16 digits and different from your primary DMS PIN. Defaults to opening a reversible Decoy Empty Vault.",
+                        text = "Must be 6-16 digits and different from your primary DMS PIN. Defaults to opening a reversible Decoy Empty Vault.",
                         color = DmsTextSecondary,
                         style = MaterialTheme.typography.bodySmall
                     )
                     OutlinedTextField(
                         value = duressPinInput,
                         onValueChange = { if (it.length <= 16 && it.all(Char::isDigit)) duressPinInput = it },
-                        label = { Text("Duress PIN (6–16 digits)", fontFamily = JetBrainsMonoFontFamily, fontSize = 12.sp) },
+                        label = { Text("Duress PIN (6-16 digits)", fontFamily = JetBrainsMonoFontFamily, fontSize = 12.sp) },
                         singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),

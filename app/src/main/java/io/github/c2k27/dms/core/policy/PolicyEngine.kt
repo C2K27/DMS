@@ -129,7 +129,7 @@ class PolicyEngine {
                 actions.add(PolicyAction.REQUIRE_FRESH_AUTH)
                 actions.add(PolicyAction.HIDE_SENSITIVE_PREVIEWS)
                 attention = true
-                attentionReason = "Device restarted — vault locked until fresh authentication"
+                attentionReason = "Device restarted: vault locked until fresh authentication"
             }
 
             SignalType.BACKGROUND_RESTRICTED -> {

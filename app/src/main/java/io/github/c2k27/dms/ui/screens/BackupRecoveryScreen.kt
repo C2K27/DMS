@@ -408,7 +408,7 @@ fun BackupRecoveryScreen(
                 }
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "Generate high-entropy offline key material for use as your .dmsvault recovery passphrase. DMS stores only the SHA-256 fingerprint — never the raw recovery key.",
+                    text = "Generate high-entropy offline key material for use as your .dmsvault recovery passphrase. DMS stores only the SHA-256 fingerprint, never the raw recovery key.",
                     color = DmsTextSecondary,
                     style = MaterialTheme.typography.bodySmall
                 )
@@ -503,7 +503,7 @@ fun BackupRecoveryScreen(
                 OutlinedTextField(
                     value = customDaysInput,
                     onValueChange = { if (it.all(Char::isDigit) && it.length <= 4) customDaysInput = it },
-                    label = { Text("Days between reminders (1–365)", fontFamily = JetBrainsMonoFontFamily, fontSize = 12.sp) },
+                    label = { Text("Days between reminders (1-365)", fontFamily = JetBrainsMonoFontFamily, fontSize = 12.sp) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     colors = OutlinedTextFieldDefaults.colors(

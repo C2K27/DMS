@@ -69,7 +69,7 @@ class DmsCoreEnginesTest {
         val crypto = VaultCryptoEngine(keyProvider)
         val tempFile = File.createTempFile("dms_test_vault_", ".dmsenc")
         try {
-            val plaintext = "Confidential offline DMS payload — 0123456789ABCDEF".repeat(64).toByteArray(Charsets.UTF_8)
+            val plaintext = "Confidential offline DMS payload - 0123456789ABCDEF".repeat(64).toByteArray(Charsets.UTF_8)
             val encrypted = crypto.encryptFileToVault(ByteArrayInputStream(plaintext), tempFile)
 
             assertEquals(plaintext.size.toLong(), encrypted.sizeBytes)

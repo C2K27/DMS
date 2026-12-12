@@ -311,7 +311,7 @@ fun VaultScreen(
             DmsNoticeBanner(
                 icon = Icons.Outlined.Info,
                 title = "COPY-ONLY IMPORT · ZERO-GALLERY CAMERA",
-                body = "Importing copies files into the encrypted vault and strips EXIF/GPS/document metadata before AES-256-GCM sealing. Direct Camera captures write only to private cache, scrub EXIF, seal, and shred the temp file—never touching DCIM/Gallery.",
+                body = "Importing copies files into the encrypted vault and strips EXIF/GPS/document metadata before AES-256-GCM sealing. Direct Camera captures write only to private cache, scrub EXIF, seal, and shred the temp file, never touching DCIM/Gallery.",
                 tone = BadgeTone.AMBER
             )
         }
@@ -770,7 +770,7 @@ private fun VaultAuthGate(
                 enabled = !lockoutActive && !state.isBusy,
                 label = {
                     Text(
-                        if (state.policy.pinConfigured) "DMS PIN" else "New DMS PIN (4–16 digits)",
+                        if (state.policy.pinConfigured) "DMS PIN" else "New DMS PIN (4-16 digits)",
                         fontFamily = JetBrainsMonoFontFamily,
                         fontSize = 12.sp
                     )

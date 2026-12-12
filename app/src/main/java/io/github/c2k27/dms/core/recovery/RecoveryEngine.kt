@@ -281,7 +281,7 @@ class RecoveryEngine(
                 message = if (matches) {
                     "SHA-256 container integrity VERIFIED (${obj.optInt("fileCount", 0)} file(s))."
                 } else {
-                    "INTEGRITY FAILURE: Container checksum mismatch — file may be corrupted or tampered."
+                    "INTEGRITY FAILURE: Container checksum mismatch. File may be corrupted or tampered."
                 }
             )
         } catch (e: Exception) {

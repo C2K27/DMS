@@ -258,7 +258,7 @@ fun SimulationScreen(
             item(key = "sim_results_empty") {
                 DmsCard {
                     Text(
-                        text = "Run any scenario above to inspect calculated risk score (0–100), false-positive suppression, and dispatched Policy Engine actions.",
+                        text = "Run any scenario above to inspect calculated risk score (0-100), false-positive suppression, and dispatched Policy Engine actions.",
                         color = DmsTextSecondary,
                         style = MaterialTheme.typography.bodySmall
                     )

@@ -596,7 +596,7 @@ fun MonitoringScreen(
                 OutlinedTextField(
                     value = customMinutesInput,
                     onValueChange = { if (it.all(Char::isDigit) && it.length <= 6) customMinutesInput = it },
-                    label = { Text("Minutes (1 – 10080)", fontFamily = JetBrainsMonoFontFamily, fontSize = 12.sp) },
+                    label = { Text("Minutes (1-10080)", fontFamily = JetBrainsMonoFontFamily, fontSize = 12.sp) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     colors = OutlinedTextFieldDefaults.colors(
