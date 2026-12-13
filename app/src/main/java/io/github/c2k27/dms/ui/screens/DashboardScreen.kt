@@ -1,6 +1,11 @@
 package io.github.c2k27.dms.ui.screens
 
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -8,10 +13,12 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -19,7 +26,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DeleteForever
@@ -29,18 +35,16 @@ import androidx.compose.material.icons.outlined.Backup
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.LockOpen
 import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -49,8 +53,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.c2k27.dms.core.storage.ProtectionStatus
@@ -58,25 +64,31 @@ import io.github.c2k27.dms.core.storage.RiskLevel
 import io.github.c2k27.dms.ui.DmsUiState
 import io.github.c2k27.dms.ui.components.BadgeTone
 import io.github.c2k27.dms.ui.components.DmsCard
+import io.github.c2k27.dms.ui.components.DmsDestructiveButton
 import io.github.c2k27.dms.ui.components.DmsDivider
 import io.github.c2k27.dms.ui.components.DmsFormatters
 import io.github.c2k27.dms.ui.components.DmsKeyValueRow
 import io.github.c2k27.dms.ui.components.DmsNoticeBanner
+import io.github.c2k27.dms.ui.components.DmsPrimaryButton
+import io.github.c2k27.dms.ui.components.DmsSecondaryButton
 import io.github.c2k27.dms.ui.components.DmsToggleRow
 import io.github.c2k27.dms.ui.components.SectionHeader
 import io.github.c2k27.dms.ui.components.StatusBadge
+import io.github.c2k27.dms.ui.components.dmsTextFieldColors
 import io.github.c2k27.dms.ui.theme.DmsAmber
-import io.github.c2k27.dms.ui.theme.DmsBorder
 import io.github.c2k27.dms.ui.theme.DmsCrimson
 import io.github.c2k27.dms.ui.theme.DmsCrimsonBg
 import io.github.c2k27.dms.ui.theme.DmsEmerald
-import io.github.c2k27.dms.ui.theme.DmsPureBlack
+import io.github.c2k27.dms.ui.theme.DmsHairline
 import io.github.c2k27.dms.ui.theme.DmsSurface
 import io.github.c2k27.dms.ui.theme.DmsSurfaceElevated
+import io.github.c2k27.dms.ui.theme.DmsSurfaceRecessed
 import io.github.c2k27.dms.ui.theme.DmsTextMuted
 import io.github.c2k27.dms.ui.theme.DmsTextPrimary
 import io.github.c2k27.dms.ui.theme.DmsTextSecondary
-import io.github.c2k27.dms.ui.theme.JetBrainsMonoFontFamily
+import io.github.c2k27.dms.ui.theme.IbmPlexMonoFontFamily
+import io.github.c2k27.dms.ui.theme.IbmPlexSansFontFamily
+import io.github.c2k27.dms.ui.theme.SpaceGroteskFontFamily
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -102,78 +114,116 @@ fun DashboardScreen(
         ProtectionStatus.LOCKED -> BadgeTone.AMBER
         ProtectionStatus.ATTENTION -> BadgeTone.CRIMSON
     }
-    val statusBorder = when (status) {
-        ProtectionStatus.ARMED -> DmsEmerald.copy(alpha = 0.45f)
-        ProtectionStatus.LOCKED -> DmsAmber.copy(alpha = 0.45f)
-        ProtectionStatus.ATTENTION -> DmsCrimson.copy(alpha = 0.7f)
+    val postureTitle = when (status) {
+        ProtectionStatus.ARMED -> "Armed & Local"
+        ProtectionStatus.LOCKED -> "Vault Sealed"
+        ProtectionStatus.ATTENTION -> "Attention Needed"
+    }
+
+    val realAudit = remember(state.auditRecords) {
+        state.auditRecords.filterNot { it.isSimulated }.take(12)
     }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
-        // 1. Primary Protection Status Card
-        item(key = "status_card") {
-            DmsCard(borderColor = statusBorder) {
+        // 1. Unboxed Editorial Protection Posture Hero + Recessed Metric Rail
+        item(key = "status_hero") {
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.Top
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Outlined.Shield,
-                            contentDescription = "Protection status",
-                            tint = when (status) {
-                                ProtectionStatus.ARMED -> DmsEmerald
-                                ProtectionStatus.LOCKED -> DmsAmber
-                                ProtectionStatus.ATTENTION -> DmsCrimson
-                            },
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "PROTECTION POSTURE",
                             style = MaterialTheme.typography.labelMedium,
+                            color = DmsTextMuted
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = postureTitle,
+                            style = MaterialTheme.typography.displaySmall,
+                            color = DmsTextPrimary
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "100% offline local keystore, zero network access",
+                            style = MaterialTheme.typography.bodySmall,
                             color = DmsTextSecondary
                         )
                     }
+                    Spacer(modifier = Modifier.width(12.dp))
                     StatusBadge(
                         text = status.code,
                         tone = statusTone,
-                        modifier = Modifier.testTag("dashboard_status_badge")
+                        modifier = Modifier
+                            .padding(top = 4.dp)
+                            .testTag("dashboard_status_badge")
                     )
                 }
 
-                Spacer(modifier = Modifier.height(10.dp))
+                // Precision 3-column Hardware Metric Strip
+                DmsCard {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(IntrinsicSize.Min),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        PostureMetricCell(
+                            label = "OBJECTS",
+                            value = "${state.vaultFileCount}",
+                            valueColor = DmsTextPrimary,
+                            modifier = Modifier.weight(1f)
+                        )
+                        VerticalDivider(
+                            thickness = 0.75.dp,
+                            color = DmsHairline,
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .padding(vertical = 4.dp)
+                        )
+                        PostureMetricCell(
+                            label = "SESSION",
+                            value = if (state.sessionActive) "OPEN" else "LOCKED",
+                            valueColor = if (state.sessionActive) DmsEmerald else DmsAmber,
+                            modifier = Modifier.weight(1f)
+                        )
+                        VerticalDivider(
+                            thickness = 0.75.dp,
+                            color = DmsHairline,
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .padding(vertical = 4.dp)
+                        )
+                        PostureMetricCell(
+                            label = "KEYSTORE",
+                            value = state.keyBackingType.label.substringBefore(" "),
+                            valueColor = DmsTextPrimary,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
 
-                DmsKeyValueRow(
-                    label = "Vault Objects Sealed",
-                    value = "${state.vaultFileCount} FILE(S)"
-                )
-                DmsKeyValueRow(
-                    label = "Active Session",
-                    value = if (state.sessionActive) "OPEN (${state.sessionId?.take(8) ?: ""})" else "LOCKED / ZEROED",
-                    valueColor = if (state.sessionActive) DmsEmerald else DmsAmber
-                )
-                DmsKeyValueRow(
-                    label = "KeyStore Backing",
-                    value = state.keyBackingType.label,
-                    valueColor = DmsTextPrimary
-                )
-                DmsKeyValueRow(
-                    label = "Master Key ID",
-                    value = state.policy.masterKeyFingerprint.ifBlank { "INITIALIZING" }
-                )
-                DmsKeyValueRow(
-                    label = "Offline Mode",
-                    value = "100% LOCAL · ZERO NETWORK",
-                    valueColor = DmsEmerald
-                )
+                    DmsDivider()
+
+                    DmsKeyValueRow(
+                        label = "Master key fingerprint",
+                        value = state.policy.masterKeyFingerprint.ifBlank { "INITIALIZING" }
+                    )
+                    if (state.sessionActive && !state.sessionId.isNullOrBlank()) {
+                        DmsKeyValueRow(
+                            label = "Active session ID",
+                            value = state.sessionId.take(12).uppercase(),
+                            valueColor = DmsEmerald
+                        )
+                    }
+                }
 
                 if (state.policy.lastAttentionReason.isNotBlank()) {
-                    Spacer(modifier = Modifier.height(8.dp))
                     DmsNoticeBanner(
                         icon = Icons.Filled.Warning,
                         title = "ATTENTION REQUIRED",
@@ -182,242 +232,235 @@ fun DashboardScreen(
                     )
                 }
 
-                Spacer(modifier = Modifier.height(10.dp))
-
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     if (state.sessionActive) {
-                        OutlinedButton(
+                        DmsPrimaryButton(
+                            text = "Lock Vault",
+                            icon = Icons.Filled.Lock,
                             onClick = onLockNow,
-                            shape = RoundedCornerShape(6.dp),
-                            border = BorderStroke(1.dp, DmsBorder),
-                            modifier = Modifier
-                                .weight(1f)
-                                .defaultMinSize(minHeight = 48.dp)
-                                .testTag("dashboard_lock_button")
-                        ) {
-                            Icon(Icons.Filled.Lock, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("LOCK VAULT", fontFamily = JetBrainsMonoFontFamily, fontSize = 11.sp)
-                        }
+                            testTag = "dashboard_lock_button",
+                            modifier = Modifier.weight(1f)
+                        )
                     } else {
-                        OutlinedButton(
+                        DmsPrimaryButton(
+                            text = "Open Vault",
+                            icon = Icons.Outlined.LockOpen,
                             onClick = onOpenVaultTab,
-                            shape = RoundedCornerShape(6.dp),
-                            border = BorderStroke(1.dp, DmsBorder),
-                            modifier = Modifier
-                                .weight(1f)
-                                .defaultMinSize(minHeight = 48.dp)
-                                .testTag("dashboard_unlock_button")
-                        ) {
-                            Icon(Icons.Filled.Lock, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("AUTHENTICATE", fontFamily = JetBrainsMonoFontFamily, fontSize = 11.sp)
-                        }
+                            testTag = "dashboard_unlock_button",
+                            modifier = Modifier.weight(1f)
+                        )
                     }
 
                     if (state.policy.lastAttentionReason.isNotBlank()) {
-                        OutlinedButton(
+                        DmsSecondaryButton(
+                            text = "Clear Alert",
                             onClick = onAcknowledgeAttention,
-                            shape = RoundedCornerShape(6.dp),
-                            border = BorderStroke(1.dp, DmsAmber.copy(alpha = 0.6f)),
-                            modifier = Modifier
-                                .weight(1f)
-                                .defaultMinSize(minHeight = 48.dp)
-                                .testTag("dashboard_ack_attention_button")
-                        ) {
-                            Text("CLEAR ALERT", color = DmsAmber, fontFamily = JetBrainsMonoFontFamily, fontSize = 11.sp)
-                        }
+                            accentTextColor = DmsAmber,
+                            borderColor = DmsAmber.copy(alpha = 0.45f),
+                            testTag = "dashboard_ack_attention_button",
+                            modifier = Modifier.weight(1f)
+                        )
                     }
                 }
             }
         }
 
-        // 2. Emergency Panic Button Card (Direct Access on Dashboard)
-        item(key = "panic_card") {
-            DmsCard(
-                borderColor = DmsCrimson.copy(alpha = 0.7f),
-                containerColor = DmsSurface
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "EMERGENCY PANIC CONTROL",
-                        color = DmsCrimson,
-                        style = MaterialTheme.typography.labelMedium
-                    )
-                    StatusBadge(text = "TAP / HOLD", tone = BadgeTone.CRIMSON)
-                }
-
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = "Tap for immediate reversible Level 1 lockdown (lock vault, zero session keys, scrub clipboard & temp files). Press and hold to open irreversible cryptographic vault key erasure.",
-                    color = DmsTextSecondary,
-                    style = MaterialTheme.typography.bodySmall
+        // 2. Emergency Panic Control
+        item(key = "panic_section") {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                SectionHeader(
+                    title = "Emergency Control",
+                    trailing = "TAP / HOLD"
                 )
+                DmsCard {
+                    Text(
+                        text = "Tap for immediate reversible Level 1 lockdown (locks vault, clears RAM keys, scrubs clipboard and temp files). Press and hold to open cryptographic vault erasure.",
+                        color = DmsTextSecondary,
+                        style = MaterialTheme.typography.bodySmall
+                    )
 
-                Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(14.dp))
 
-                // Primary Panic Action Surface (Tap = Level 1, Long Press = Level 2A Confirm)
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .defaultMinSize(minHeight = 60.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(DmsCrimsonBg)
-                        .border(1.5.dp, DmsCrimson, RoundedCornerShape(8.dp))
-                        .combinedClickable(
-                            onClick = onPanicTapLevel1,
-                            onLongClick = {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 64.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(DmsCrimsonBg)
+                            .border(1.dp, DmsCrimson.copy(alpha = 0.48f), RoundedCornerShape(12.dp))
+                            .combinedClickable(
+                                onClick = onPanicTapLevel1,
+                                onLongClick = {
+                                    erasePhraseInput = ""
+                                    showEraseConfirmDialog = true
+                                }
+                            )
+                            .padding(horizontal = 16.dp, vertical = 14.dp)
+                            .testTag("emergency_panic_button"),
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(DmsCrimson.copy(alpha = 0.16f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Warning,
+                                    contentDescription = "Emergency Panic Button",
+                                    tint = DmsCrimson,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Immediate Lockdown",
+                                    color = DmsTextPrimary,
+                                    fontFamily = SpaceGroteskFontFamily,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 15.sp
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = "TAP: LEVEL 1  ·  HOLD: KEY ERASURE",
+                                    color = DmsCrimson,
+                                    fontFamily = IbmPlexMonoFontFamily,
+                                    fontWeight = FontWeight.Medium,
+                                    fontSize = 10.5.sp,
+                                    letterSpacing = 0.6.sp
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TextButton(
+                            onClick = { showPanicOptions = !showPanicOptions },
+                            modifier = Modifier.testTag("panic_customize_toggle")
+                        ) {
+                            Icon(
+                                imageVector = if (showPanicOptions) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                                contentDescription = "Customize panic tap actions",
+                                tint = DmsTextSecondary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Customize actions",
+                                color = DmsTextSecondary,
+                                fontFamily = IbmPlexSansFontFamily,
+                                fontWeight = FontWeight.Medium,
+                                fontSize = 13.sp
+                            )
+                        }
+
+                        TextButton(
+                            onClick = {
                                 erasePhraseInput = ""
                                 showEraseConfirmDialog = true
-                            }
-                        )
-                        .padding(horizontal = 16.dp, vertical = 14.dp)
-                        .testTag("emergency_panic_button"),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Warning,
-                            contentDescription = "Emergency Panic Button",
-                            tint = DmsCrimson,
-                            modifier = Modifier.size(22.dp)
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Column {
-                            Text(
-                                text = "TAP: IMMEDIATE LOCKDOWN (LEVEL 1)",
-                                color = DmsTextPrimary,
-                                fontFamily = JetBrainsMonoFontFamily,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 12.sp
+                            },
+                            modifier = Modifier.testTag("panic_open_erase_dialog")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.DeleteForever,
+                                contentDescription = "Vault key erasure dialog",
+                                tint = DmsCrimson,
+                                modifier = Modifier.size(16.dp)
                             )
+                            Spacer(modifier = Modifier.width(5.dp))
                             Text(
-                                text = "HOLD: CRYPTOGRAPHIC VAULT ERASURE (LEVEL 2A)",
+                                text = "Erase vault keys",
                                 color = DmsCrimson,
-                                fontFamily = JetBrainsMonoFontFamily,
+                                fontFamily = IbmPlexSansFontFamily,
                                 fontWeight = FontWeight.Medium,
-                                fontSize = 10.sp
+                                fontSize = 13.sp
+                            )
+                        }
+                    }
+
+                    AnimatedVisibility(
+                        visible = showPanicOptions,
+                        enter = expandVertically(spring()) + fadeIn(),
+                        exit = shrinkVertically(spring()) + fadeOut()
+                    ) {
+                        Column {
+                            DmsDivider()
+                            DmsToggleRow(
+                                title = "Lock DMS vault & zero RAM keys",
+                                subtitle = "Terminates active session and requires fresh auth",
+                                checked = state.policy.panicTapLockVault,
+                                onCheckedChange = { onTogglePanicOption("lock", it) },
+                                testTag = "panic_opt_lock"
+                            )
+                            DmsDivider()
+                            DmsToggleRow(
+                                title = "Clear clipboard contents",
+                                subtitle = "Scrubs system clipboard on panic tap",
+                                checked = state.policy.panicTapClearClipboard,
+                                onCheckedChange = { onTogglePanicOption("clipboard", it) },
+                                testTag = "panic_opt_clipboard"
+                            )
+                            DmsDivider()
+                            DmsToggleRow(
+                                title = "Purge temporary decrypted cache",
+                                subtitle = "Overwrites and removes ephemeral preview files",
+                                checked = state.policy.panicTapClearTempData,
+                                onCheckedChange = { onTogglePanicOption("temp", it) },
+                                testTag = "panic_opt_temp"
+                            )
+                            DmsDivider()
+                            DmsToggleRow(
+                                title = "Hide sensitive notifications",
+                                subtitle = "Cancels local DMS security alerts",
+                                checked = state.policy.panicTapHidePreviews,
+                                onCheckedChange = { onTogglePanicOption("previews", it) },
+                                testTag = "panic_opt_previews"
+                            )
+                            DmsDivider()
+                            DmsToggleRow(
+                                title = "Lock device screen (Device Admin)",
+                                subtitle = if (state.isDeviceAdminActive) {
+                                    "Device Admin active: invokes lockNow()"
+                                } else {
+                                    "Requires optional Device Admin enabled in Settings"
+                                },
+                                checked = state.policy.panicTapLockDeviceScreen,
+                                onCheckedChange = { onTogglePanicOption("screen", it) },
+                                enabled = state.isDeviceAdminActive,
+                                testTag = "panic_opt_screen"
                             )
                         }
                     }
                 }
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    TextButton(
-                        onClick = { showPanicOptions = !showPanicOptions },
-                        modifier = Modifier.testTag("panic_customize_toggle")
-                    ) {
-                        Icon(
-                            imageVector = if (showPanicOptions) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
-                            contentDescription = "Customize panic tap actions",
-                            tint = DmsTextSecondary,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = "Customize Tap Actions",
-                            color = DmsTextSecondary,
-                            style = MaterialTheme.typography.labelSmall
-                        )
-                    }
-
-                    TextButton(
-                        onClick = {
-                            erasePhraseInput = ""
-                            showEraseConfirmDialog = true
-                        },
-                        modifier = Modifier.testTag("panic_open_erase_dialog")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.DeleteForever,
-                            contentDescription = "Vault key erasure dialog",
-                            tint = DmsCrimson,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = "VAULT ERASURE...",
-                            color = DmsCrimson,
-                            fontFamily = JetBrainsMonoFontFamily,
-                            fontSize = 11.sp
-                        )
-                    }
-                }
-
-                if (showPanicOptions) {
-                    DmsDivider()
-                    DmsToggleRow(
-                        title = "Lock DMS Vault & Zero RAM Keys",
-                        subtitle = "Terminates active session and requires fresh auth",
-                        checked = state.policy.panicTapLockVault,
-                        onCheckedChange = { onTogglePanicOption("lock", it) },
-                        testTag = "panic_opt_lock"
-                    )
-                    DmsToggleRow(
-                        title = "Clear Clipboard Contents",
-                        subtitle = "Scrubs system clipboard on panic tap",
-                        checked = state.policy.panicTapClearClipboard,
-                        onCheckedChange = { onTogglePanicOption("clipboard", it) },
-                        testTag = "panic_opt_clipboard"
-                    )
-                    DmsToggleRow(
-                        title = "Purge Temporary Decrypted Cache",
-                        subtitle = "Overwrites & removes ephemeral preview files",
-                        checked = state.policy.panicTapClearTempData,
-                        onCheckedChange = { onTogglePanicOption("temp", it) },
-                        testTag = "panic_opt_temp"
-                    )
-                    DmsToggleRow(
-                        title = "Hide Sensitive Notifications & Previews",
-                        subtitle = "Cancels local DMS security alerts",
-                        checked = state.policy.panicTapHidePreviews,
-                        onCheckedChange = { onTogglePanicOption("previews", it) },
-                        testTag = "panic_opt_previews"
-                    )
-                    DmsToggleRow(
-                        title = "Lock Device Screen (Device Admin)",
-                        subtitle = if (state.isDeviceAdminActive) {
-                            "Device Admin active: invokes lockNow()"
-                        } else {
-                            "Requires optional Device Admin enabled in Settings"
-                        },
-                        checked = state.policy.panicTapLockDeviceScreen,
-                        onCheckedChange = { onTogglePanicOption("screen", it) },
-                        enabled = state.isDeviceAdminActive,
-                        testTag = "panic_opt_screen"
-                    )
-                }
             }
         }
 
-        // 3. Active Countdown Timers Card
-        item(key = "timers_card") {
-            DmsCard {
+        // 3. Protection Timers
+        item(key = "timers_section") {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "ACTIVE PROTECTION TIMERS",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = DmsTextSecondary
+                        text = "Active Timers",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = DmsTextPrimary
                     )
                     TextButton(
                         onClick = onResetInactivityClock,
@@ -429,38 +472,37 @@ fun DashboardScreen(
                             tint = DmsEmerald,
                             modifier = Modifier.size(15.dp)
                         )
-                        Spacer(modifier = Modifier.width(4.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "CHECK IN",
+                            text = "Check in",
                             color = DmsEmerald,
-                            fontFamily = JetBrainsMonoFontFamily,
-                            fontSize = 11.sp
+                            fontFamily = IbmPlexSansFontFamily,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 13.sp
                         )
                     }
                 }
 
-                Spacer(modifier = Modifier.height(6.dp))
-
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    TimerReadoutBox(
+                    TimerReadoutTile(
                         label = "INACTIVITY LOCK",
                         value = when {
-                            !state.policy.inactivityLockEnabled -> "OFF"
-                            state.policy.isVaultLocked -> "LOCKED"
+                            !state.policy.inactivityLockEnabled -> "Off"
+                            state.policy.isVaultLocked -> "Locked"
                             else -> DmsFormatters.formatCountdown(state.inactivityLockRemainingMs)
                         },
                         accent = if (state.policy.inactivityLockEnabled) DmsEmerald else DmsTextMuted,
                         modifier = Modifier.weight(1f)
                     )
-                    TimerReadoutBox(
-                        label = "KEY ERASURE TIMER",
+                    TimerReadoutTile(
+                        label = "KEY ERASURE",
                         value = if (state.policy.inactivityEraseEnabled) {
                             DmsFormatters.formatCountdown(state.inactivityEraseRemainingMs)
                         } else {
-                            "DISABLED"
+                            "Disabled"
                         },
                         accent = if (state.policy.inactivityEraseEnabled) DmsCrimson else DmsTextMuted,
                         modifier = Modifier.weight(1f)
@@ -468,21 +510,20 @@ fun DashboardScreen(
                 }
 
                 if (state.isAirplaneModeActiveNow) {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    DmsKeyValueRow(
-                        label = "Airplane Mode Active Elapsed",
-                        value = "${DmsFormatters.formatCountdown(state.airplaneElapsedMs)} / ${state.policy.airplaneThresholdMinutes}m",
-                        valueColor = DmsAmber
-                    )
+                    DmsCard {
+                        DmsKeyValueRow(
+                            label = "Airplane mode active elapsed",
+                            value = "${DmsFormatters.formatCountdown(state.airplaneElapsedMs)} / ${state.policy.airplaneThresholdMinutes}m",
+                            valueColor = DmsAmber
+                        )
+                    }
                 }
             }
         }
 
-        // 4. Last Backup Status Card
-        item(key = "backup_status_card") {
-            DmsCard(
-                borderColor = if (state.policy.isBackupRecent) DmsBorder else DmsAmber.copy(alpha = 0.5f)
-            ) {
+        // 4. Offline Backup Status
+        item(key = "backup_section") {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -497,105 +538,110 @@ fun DashboardScreen(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "OFFLINE BACKUP STATUS",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = DmsTextSecondary
+                            text = "Offline Backup",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = DmsTextPrimary
                         )
                     }
                     StatusBadge(
-                        text = if (state.policy.isBackupRecent) "VERIFIED" else "OVERDUE / NONE",
+                        text = if (state.policy.isBackupRecent) "VERIFIED" else "OVERDUE",
                         tone = if (state.policy.isBackupRecent) BadgeTone.EMERALD else BadgeTone.AMBER
                     )
                 }
-                Spacer(modifier = Modifier.height(8.dp))
-                DmsKeyValueRow(
-                    label = "Last .dmsvault Export",
-                    value = DmsFormatters.formatTimestamp(state.policy.lastBackupTimestamp)
-                )
-                DmsKeyValueRow(
-                    label = "Backup SHA-256",
-                    value = state.policy.lastBackupSha256.take(16).ifBlank { "NONE" }
-                )
-                DmsKeyValueRow(
-                    label = "Reminder Cadence",
-                    value = state.policy.backupReminderSchedule.label.uppercase()
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                OutlinedButton(
-                    onClick = onOpenBackupScreen,
-                    shape = RoundedCornerShape(6.dp),
-                    border = BorderStroke(1.dp, DmsBorder),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .defaultMinSize(minHeight = 48.dp)
-                        .testTag("dashboard_open_backup_button")
-                ) {
-                    Text(
-                        text = "MANAGE .DMSVAULT BACKUPS & RECOVERY",
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontSize = 11.sp
-                    )
-                }
-            }
-        }
 
-        // 5. Recent Encrypted Local Security Events
-        item(key = "audit_header") {
-            SectionHeader(
-                title = "Encrypted Local Audit Log",
-                trailing = "UTC · ZERO PII · ${state.auditRecords.size} REC"
-            )
-        }
-
-        val realAudit = state.auditRecords.filterNot { it.isSimulated }.take(12)
-        if (realAudit.isEmpty()) {
-            item(key = "audit_empty") {
                 DmsCard {
-                    Text(
-                        text = "No security events recorded yet. Events are stored locally using AES-256-GCM with generic codes and UTC timestamps only.",
-                        color = DmsTextSecondary,
-                        style = MaterialTheme.typography.bodySmall
+                    DmsKeyValueRow(
+                        label = "Last .dmsvault export",
+                        value = DmsFormatters.formatTimestamp(state.policy.lastBackupTimestamp)
+                    )
+                    DmsDivider()
+                    DmsKeyValueRow(
+                        label = "Backup SHA-256",
+                        value = state.policy.lastBackupSha256.take(16).ifBlank { "NONE" }
+                    )
+                    DmsDivider()
+                    DmsKeyValueRow(
+                        label = "Reminder cadence",
+                        value = state.policy.backupReminderSchedule.label.uppercase()
+                    )
+                    Spacer(modifier = Modifier.height(14.dp))
+                    DmsSecondaryButton(
+                        text = "Manage Backups & Recovery",
+                        icon = Icons.Outlined.Backup,
+                        onClick = onOpenBackupScreen,
+                        testTag = "dashboard_open_backup_button",
+                        modifier = Modifier.fillMaxWidth()
                     )
                 }
             }
-        } else {
-            items(realAudit, key = { it.id }) { rec ->
-                DmsCard(containerColor = DmsSurface) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
+        }
+
+        // 5. Consolidated Hairline-Divided Audit Log (eliminates repetitive stacked cards)
+        item(key = "audit_section") {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SectionHeader(
+                    title = "Local Audit Log",
+                    trailing = "UTC · ${state.auditRecords.size} REC"
+                )
+                DmsCard {
+                    if (realAudit.isEmpty()) {
                         Text(
-                            text = rec.eventCode,
-                            color = DmsTextPrimary,
-                            fontFamily = JetBrainsMonoFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 12.sp
-                        )
-                        StatusBadge(
-                            text = rec.riskLevel.code,
-                            tone = when (rec.riskLevel) {
-                                RiskLevel.LOW -> BadgeTone.EMERALD
-                                RiskLevel.ELEVATED -> BadgeTone.AMBER
-                                RiskLevel.HIGH -> BadgeTone.CRIMSON
-                            }
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "${DmsFormatters.formatShortTimestamp(rec.timestamp)}  ·  ${rec.actionTaken}",
-                        color = DmsTextSecondary,
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontSize = 11.sp
-                    )
-                    if (rec.detail.isNotBlank()) {
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = rec.detail,
-                            color = DmsTextMuted,
+                            text = "No security events recorded yet. Events are encrypted locally using AES-256-GCM with generic codes and UTC timestamps only.",
+                            color = DmsTextSecondary,
                             style = MaterialTheme.typography.bodySmall
                         )
+                    } else {
+                        realAudit.forEachIndexed { index, rec ->
+                            if (index > 0) {
+                                HorizontalDivider(
+                                    modifier = Modifier.padding(vertical = 10.dp),
+                                    thickness = 0.75.dp,
+                                    color = DmsHairline
+                                )
+                            }
+                            Column {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = rec.eventCode,
+                                        color = DmsTextPrimary,
+                                        fontFamily = IbmPlexMonoFontFamily,
+                                        fontWeight = FontWeight.Medium,
+                                        fontSize = 12.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    StatusBadge(
+                                        text = rec.riskLevel.code,
+                                        tone = when (rec.riskLevel) {
+                                            RiskLevel.LOW -> BadgeTone.EMERALD
+                                            RiskLevel.ELEVATED -> BadgeTone.AMBER
+                                            RiskLevel.HIGH -> BadgeTone.CRIMSON
+                                        }
+                                    )
+                                }
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = "${DmsFormatters.formatShortTimestamp(rec.timestamp)}  ·  ${rec.actionTaken}",
+                                    color = DmsTextSecondary,
+                                    fontFamily = IbmPlexMonoFontFamily,
+                                    fontSize = 10.5.sp
+                                )
+                                if (rec.detail.isNotBlank()) {
+                                    Spacer(modifier = Modifier.height(3.dp))
+                                    Text(
+                                        text = rec.detail,
+                                        color = DmsTextMuted,
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -606,20 +652,19 @@ fun DashboardScreen(
     if (showEraseConfirmDialog) {
         AlertDialog(
             onDismissRequest = { showEraseConfirmDialog = false },
-            containerColor = DmsSurface,
+            containerColor = DmsSurfaceElevated,
             titleContentColor = DmsCrimson,
             textContentColor = DmsTextPrimary,
-            shape = RoundedCornerShape(8.dp),
+            shape = RoundedCornerShape(16.dp),
             title = {
                 Text(
-                    text = "CONFIRM CRYPTOGRAPHIC VAULT ERASURE",
-                    fontFamily = JetBrainsMonoFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 14.sp
+                    text = "Confirm Vault Key Erasure",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = DmsCrimson
                 )
             },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     if (!state.policy.isBackupRecent) {
                         DmsNoticeBanner(
                             icon = Icons.Filled.Warning,
@@ -629,26 +674,22 @@ fun DashboardScreen(
                         )
                     }
                     Text(
-                        text = "This action permanently destroys the AndroidKeyStore vault master key and overwrites all ${state.vaultFileCount} local encrypted vault object(s). Original files elsewhere on the device or cloud copies are NOT affected.",
+                        text = "This permanently destroys the AndroidKeyStore vault master key and overwrites all ${state.vaultFileCount} local encrypted vault object(s). Original files elsewhere on the device are not affected.",
                         style = MaterialTheme.typography.bodySmall,
                         color = DmsTextPrimary
                     )
                     Text(
-                        text = "Type ERASE to confirm:",
-                        style = MaterialTheme.typography.labelMedium,
+                        text = "TYPE ERASE TO CONFIRM",
+                        style = MaterialTheme.typography.labelSmall,
                         color = DmsTextSecondary
                     )
                     OutlinedTextField(
                         value = erasePhraseInput,
                         onValueChange = { erasePhraseInput = it.uppercase() },
                         singleLine = true,
-                        placeholder = { Text("ERASE", fontFamily = JetBrainsMonoFontFamily) },
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = DmsCrimson,
-                            unfocusedBorderColor = DmsBorder,
-                            focusedTextColor = DmsTextPrimary,
-                            unfocusedTextColor = DmsTextPrimary
-                        ),
+                        shape = RoundedCornerShape(10.dp),
+                        placeholder = { Text("ERASE", fontFamily = IbmPlexMonoFontFamily) },
+                        colors = dmsTextFieldColors(focusedBorderColor = DmsCrimson),
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("panic_erase_confirm_input")
@@ -656,25 +697,25 @@ fun DashboardScreen(
                 }
             },
             confirmButton = {
-                Button(
+                DmsDestructiveButton(
+                    text = "Destroy Vault Keys",
+                    filled = true,
+                    enabled = erasePhraseInput.trim() == "ERASE",
                     onClick = {
                         showEraseConfirmDialog = false
                         onPanicCryptographicErase()
                     },
-                    enabled = erasePhraseInput.trim() == "ERASE",
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = DmsCrimson,
-                        contentColor = DmsTextPrimary
-                    ),
-                    shape = RoundedCornerShape(6.dp),
-                    modifier = Modifier.testTag("panic_erase_execute_button")
-                ) {
-                    Text("DESTROY VAULT KEYS", fontFamily = JetBrainsMonoFontFamily, fontSize = 11.sp)
-                }
+                    testTag = "panic_erase_execute_button"
+                )
             },
             dismissButton = {
                 TextButton(onClick = { showEraseConfirmDialog = false }) {
-                    Text("CANCEL", color = DmsTextSecondary, fontFamily = JetBrainsMonoFontFamily)
+                    Text(
+                        "Cancel",
+                        color = DmsTextSecondary,
+                        fontFamily = IbmPlexSansFontFamily,
+                        fontWeight = FontWeight.Medium
+                    )
                 }
             }
         )
@@ -682,33 +723,67 @@ fun DashboardScreen(
 }
 
 @Composable
-private fun TimerReadoutBox(
+private fun PostureMetricCell(
     label: String,
     value: String,
-    accent: androidx.compose.ui.graphics.Color,
+    valueColor: Color,
     modifier: Modifier = Modifier
 ) {
     Column(
-        modifier = modifier
-            .clip(RoundedCornerShape(6.dp))
-            .background(DmsPureBlack)
-            .border(1.dp, DmsBorder, RoundedCornerShape(6.dp))
-            .padding(10.dp)
+        modifier = modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+        horizontalAlignment = Alignment.Start
     ) {
         Text(
             text = label,
             color = DmsTextMuted,
-            fontFamily = JetBrainsMonoFontFamily,
-            fontSize = 9.sp,
+            fontFamily = IbmPlexMonoFontFamily,
+            fontSize = 10.sp,
             letterSpacing = 0.8.sp
         )
         Spacer(modifier = Modifier.height(4.dp))
         Text(
             text = value,
-            color = accent,
-            fontFamily = JetBrainsMonoFontFamily,
+            color = valueColor,
+            fontFamily = SpaceGroteskFontFamily,
             fontWeight = FontWeight.Bold,
-            fontSize = 15.sp
+            fontSize = 18.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun TimerReadoutTile(
+    label: String,
+    value: String,
+    accent: Color,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(DmsSurface)
+            .border(0.75.dp, DmsHairline, RoundedCornerShape(14.dp))
+            .padding(horizontal = 16.dp, vertical = 14.dp)
+    ) {
+        Text(
+            text = label,
+            color = DmsTextMuted,
+            fontFamily = IbmPlexMonoFontFamily,
+            fontSize = 10.sp,
+            letterSpacing = 0.8.sp
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = value,
+            color = accent,
+            fontFamily = SpaceGroteskFontFamily,
+            fontWeight = FontWeight.Bold,
+            fontSize = 20.sp,
+            letterSpacing = (-0.4).sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }

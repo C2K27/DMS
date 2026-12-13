@@ -113,6 +113,7 @@ import io.github.c2k27.dms.ui.screens.TimersScreen
 import io.github.c2k27.dms.ui.screens.VaultScreen
 import io.github.c2k27.dms.ui.theme.DmsBackground
 import io.github.c2k27.dms.ui.theme.DmsBorder
+import io.github.c2k27.dms.ui.theme.DmsHairline
 import io.github.c2k27.dms.ui.theme.DmsPureBlack
 import io.github.c2k27.dms.ui.theme.DmsSurface
 import io.github.c2k27.dms.ui.theme.DmsSurfaceElevated
@@ -120,7 +121,9 @@ import io.github.c2k27.dms.ui.theme.DmsTextMuted
 import io.github.c2k27.dms.ui.theme.DmsTextPrimary
 import io.github.c2k27.dms.ui.theme.DmsTextSecondary
 import io.github.c2k27.dms.ui.theme.DmsTheme
-import io.github.c2k27.dms.ui.theme.JetBrainsMonoFontFamily
+import io.github.c2k27.dms.ui.theme.IbmPlexMonoFontFamily
+import io.github.c2k27.dms.ui.theme.IbmPlexSansFontFamily
+import io.github.c2k27.dms.ui.theme.SpaceGroteskFontFamily
 
 object DmsRoutes {
     const val DASHBOARD = "dashboard"
@@ -183,8 +186,8 @@ class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.BLACK),
-            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.BLACK)
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         )
         // Enforce FLAG_SECURE + Recents privacy by default until policy state updates them
         window.setFlags(
@@ -492,20 +495,21 @@ private fun DmsRootApp(
                     Snackbar(
                         snackbarData = data,
                         containerColor = DmsSurfaceElevated,
-                        contentColor = DmsTextPrimary
+                        contentColor = DmsTextPrimary,
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp)
                     )
                 }
             },
             topBar = {
                 androidx.compose.foundation.layout.Column(
-                    modifier = Modifier.background(DmsPureBlack)
+                    modifier = Modifier.background(DmsBackground)
                 ) {
                     TopAppBar(
                         colors = TopAppBarDefaults.topAppBarColors(
-                            containerColor = DmsPureBlack,
+                            containerColor = DmsBackground,
                             titleContentColor = DmsTextPrimary,
                             navigationIconContentColor = DmsTextPrimary,
-                            actionIconContentColor = DmsTextPrimary
+                            actionIconContentColor = DmsTextSecondary
                         ),
                         navigationIcon = {
                             if (isSecondaryScreen) {
@@ -530,10 +534,10 @@ private fun DmsRootApp(
                                 }
                                 Text(
                                     text = topTitle,
-                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontFamily = SpaceGroteskFontFamily,
                                     fontWeight = FontWeight.Bold,
-                                    fontSize = 16.sp,
-                                    letterSpacing = 1.sp,
+                                    fontSize = if (isSecondaryScreen) 18.sp else 19.sp,
+                                    letterSpacing = (-0.3).sp,
                                     color = DmsTextPrimary
                                 )
                             }
@@ -541,7 +545,7 @@ private fun DmsRootApp(
                         actions = {
                             if (!isSecondaryScreen) {
                                 StatusBadge(text = status.code, tone = statusTone)
-                                Spacer(modifier = Modifier.width(6.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
                             }
                             Box {
                                 IconButton(
@@ -557,11 +561,18 @@ private fun DmsRootApp(
                                     expanded = overflowExpanded,
                                     onDismissRequest = { overflowExpanded = false },
                                     modifier = Modifier
-                                        .background(DmsSurface)
-                                        .border(1.dp, DmsBorder)
+                                        .background(DmsSurfaceElevated)
+                                        .border(0.75.dp, DmsBorder)
                                 ) {
                                     DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.menu_backup_recovery), color = DmsTextPrimary) },
+                                        text = {
+                                            Text(
+                                                stringResource(R.string.menu_backup_recovery),
+                                                color = DmsTextPrimary,
+                                                fontFamily = IbmPlexSansFontFamily,
+                                                fontSize = 14.sp
+                                            )
+                                        },
                                         leadingIcon = { Icon(Icons.Outlined.Backup, contentDescription = null, tint = DmsTextSecondary) },
                                         onClick = {
                                             overflowExpanded = false
@@ -570,7 +581,14 @@ private fun DmsRootApp(
                                         modifier = Modifier.testTag("menu_item_backup")
                                     )
                                     DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.menu_simulation), color = DmsTextPrimary) },
+                                        text = {
+                                            Text(
+                                                stringResource(R.string.menu_simulation),
+                                                color = DmsTextPrimary,
+                                                fontFamily = IbmPlexSansFontFamily,
+                                                fontSize = 14.sp
+                                            )
+                                        },
                                         leadingIcon = { Icon(Icons.Outlined.Science, contentDescription = null, tint = DmsTextSecondary) },
                                         onClick = {
                                             overflowExpanded = false
@@ -579,7 +597,14 @@ private fun DmsRootApp(
                                         modifier = Modifier.testTag("menu_item_simulation")
                                     )
                                     DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.menu_settings), color = DmsTextPrimary) },
+                                        text = {
+                                            Text(
+                                                stringResource(R.string.menu_settings),
+                                                color = DmsTextPrimary,
+                                                fontFamily = IbmPlexSansFontFamily,
+                                                fontSize = 14.sp
+                                            )
+                                        },
                                         leadingIcon = { Icon(Icons.Outlined.Settings, contentDescription = null, tint = DmsTextSecondary) },
                                         onClick = {
                                             overflowExpanded = false
@@ -591,17 +616,17 @@ private fun DmsRootApp(
                             }
                         }
                     )
-                    HorizontalDivider(thickness = 1.dp, color = DmsBorder)
+                    HorizontalDivider(thickness = 0.75.dp, color = DmsHairline)
                 }
             },
             bottomBar = {
                 if (!useNavigationRail && !isSecondaryScreen) {
                     androidx.compose.foundation.layout.Column(
-                        modifier = Modifier.background(DmsPureBlack)
+                        modifier = Modifier.background(DmsSurface)
                     ) {
-                        HorizontalDivider(thickness = 1.dp, color = DmsBorder)
+                        HorizontalDivider(thickness = 0.75.dp, color = DmsHairline)
                         NavigationBar(
-                            containerColor = DmsPureBlack,
+                            containerColor = DmsSurface,
                             contentColor = DmsTextPrimary,
                             tonalElevation = 0.dp,
                             windowInsets = WindowInsets.navigationBars
@@ -620,8 +645,9 @@ private fun DmsRootApp(
                                     label = {
                                         Text(
                                             text = stringResource(tab.labelRes),
-                                            fontFamily = JetBrainsMonoFontFamily,
-                                            fontSize = 10.sp
+                                            fontFamily = IbmPlexSansFontFamily,
+                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                            fontSize = 11.sp
                                         )
                                     },
                                     colors = NavigationBarItemDefaults.colors(
@@ -646,7 +672,7 @@ private fun DmsRootApp(
             ) {
                 if (useNavigationRail && !isSecondaryScreen) {
                     NavigationRail(
-                        containerColor = DmsPureBlack,
+                        containerColor = DmsSurface,
                         contentColor = DmsTextPrimary,
                         modifier = Modifier.fillMaxHeight()
                     ) {
@@ -664,8 +690,9 @@ private fun DmsRootApp(
                                 label = {
                                     Text(
                                         text = stringResource(tab.labelRes),
-                                        fontFamily = JetBrainsMonoFontFamily,
-                                        fontSize = 10.sp
+                                        fontFamily = IbmPlexSansFontFamily,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                        fontSize = 11.sp
                                     )
                                 },
                                 colors = NavigationRailItemDefaults.colors(
@@ -679,7 +706,7 @@ private fun DmsRootApp(
                             )
                         }
                     }
-                    VerticalDivider(thickness = 1.dp, color = DmsBorder)
+                    VerticalDivider(thickness = 0.75.dp, color = DmsHairline)
                 }
 
                 Box(
@@ -827,15 +854,24 @@ private fun DmsRootApp(
                 contentAlignment = Alignment.Center
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    DmsLogoMark(size = 44.dp)
-                    Spacer(modifier = Modifier.height(10.dp))
+                    DmsLogoMark(size = 48.dp)
+                    Spacer(modifier = Modifier.height(14.dp))
                     Text(
-                        text = "DMS · PROTECTED",
-                        color = DmsTextSecondary,
-                        fontFamily = JetBrainsMonoFontFamily,
+                        text = "DMS",
+                        color = DmsTextPrimary,
+                        fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 12.sp,
-                        letterSpacing = 1.5.sp
+                        fontSize = 18.sp,
+                        letterSpacing = (-0.3).sp
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "PROTECTED SESSION",
+                        color = DmsTextMuted,
+                        fontFamily = IbmPlexMonoFontFamily,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 11.sp,
+                        letterSpacing = 1.4.sp
                     )
                 }
             }

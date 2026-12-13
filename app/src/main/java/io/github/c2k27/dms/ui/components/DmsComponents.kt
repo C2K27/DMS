@@ -10,22 +10,31 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextFieldColors
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -37,22 +46,28 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.c2k27.dms.ui.theme.DmsActionPrimaryBg
+import io.github.c2k27.dms.ui.theme.DmsActionPrimaryFg
 import io.github.c2k27.dms.ui.theme.DmsAmber
 import io.github.c2k27.dms.ui.theme.DmsAmberBg
 import io.github.c2k27.dms.ui.theme.DmsBorder
-import io.github.c2k27.dms.ui.theme.DmsBrandGradientBrush
+import io.github.c2k27.dms.ui.theme.DmsBorderSubtle
 import io.github.c2k27.dms.ui.theme.DmsCrimson
 import io.github.c2k27.dms.ui.theme.DmsCrimsonBg
 import io.github.c2k27.dms.ui.theme.DmsEmerald
 import io.github.c2k27.dms.ui.theme.DmsEmeraldBg
+import io.github.c2k27.dms.ui.theme.DmsHairline
 import io.github.c2k27.dms.ui.theme.DmsPureBlack
 import io.github.c2k27.dms.ui.theme.DmsSlateBg
 import io.github.c2k27.dms.ui.theme.DmsSurface
 import io.github.c2k27.dms.ui.theme.DmsSurfaceElevated
+import io.github.c2k27.dms.ui.theme.DmsSurfaceFocused
+import io.github.c2k27.dms.ui.theme.DmsSurfaceRecessed
 import io.github.c2k27.dms.ui.theme.DmsTextMuted
 import io.github.c2k27.dms.ui.theme.DmsTextPrimary
 import io.github.c2k27.dms.ui.theme.DmsTextSecondary
-import io.github.c2k27.dms.ui.theme.JetBrainsMonoFontFamily
+import io.github.c2k27.dms.ui.theme.IbmPlexMonoFontFamily
+import io.github.c2k27.dms.ui.theme.IbmPlexSansFontFamily
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -62,35 +77,215 @@ enum class BadgeTone {
 }
 
 /**
- * Flat utilitarian rectangular card (8dp radius, 1dp border, zero elevation/shadow).
- * Uses subtle coral-indigo focus border only when [activeFocus] is true.
+ * Quiet tonal hardware panel with subtle surface lift, whisper-thin hairline stroke,
+ * generous internal breathing room, and zero drop shadows or neon borders.
  */
 @Composable
 fun DmsCard(
     modifier: Modifier = Modifier,
     activeFocus: Boolean = false,
-    borderColor: Color = DmsBorder,
+    borderColor: Color = DmsHairline,
     containerColor: Color = DmsSurface,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val shape = RoundedCornerShape(8.dp)
-    val borderModifier = if (activeFocus) {
-        Modifier.border(width = 1.dp, brush = DmsBrandGradientBrush, shape = shape)
-    } else {
-        Modifier.border(width = 1.dp, color = borderColor, shape = shape)
-    }
+    val shape = RoundedCornerShape(14.dp)
+    val resolvedSurface = if (activeFocus && containerColor == DmsSurface) DmsSurfaceFocused else containerColor
+    val resolvedBorder = if (activeFocus && borderColor == DmsHairline) DmsBorderSubtle else borderColor
 
     Column(
         modifier = modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(containerColor)
-            .then(borderModifier)
-            .padding(14.dp),
+            .background(resolvedSurface)
+            .border(width = 0.75.dp, color = resolvedBorder, shape = shape)
+            .padding(horizontal = 18.dp, vertical = 16.dp),
         content = content
     )
 }
 
+/**
+ * Custom recessed input field color palette shared across DMS forms and dialogs.
+ */
+@Composable
+fun dmsTextFieldColors(
+    focusedBorderColor: Color = DmsActionPrimaryBg
+): TextFieldColors = OutlinedTextFieldDefaults.colors(
+    focusedBorderColor = focusedBorderColor,
+    unfocusedBorderColor = DmsBorderSubtle,
+    disabledBorderColor = DmsHairline,
+    focusedContainerColor = DmsSurfaceRecessed,
+    unfocusedContainerColor = DmsSurfaceRecessed,
+    disabledContainerColor = DmsSurfaceRecessed.copy(alpha = 0.6f),
+    focusedTextColor = DmsTextPrimary,
+    unfocusedTextColor = DmsTextPrimary,
+    disabledTextColor = DmsTextMuted,
+    focusedLabelColor = DmsTextSecondary,
+    unfocusedLabelColor = DmsTextMuted,
+    cursorColor = focusedBorderColor
+)
+
+/**
+ * High-craft monochrome primary action button tailored for dark obsidian surfaces.
+ */
+@Composable
+fun DmsPrimaryButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    enabled: Boolean = true,
+    testTag: String? = null
+) {
+    val taggedModifier = if (testTag != null) modifier.testTag(testTag) else modifier
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        shape = RoundedCornerShape(10.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = DmsActionPrimaryBg,
+            contentColor = DmsActionPrimaryFg,
+            disabledContainerColor = DmsSurfaceElevated,
+            disabledContentColor = DmsTextMuted
+        ),
+        elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
+        modifier = taggedModifier.defaultMinSize(minHeight = 48.dp)
+    ) {
+        if (icon != null) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(17.dp))
+            Spacer(modifier = Modifier.width(8.dp))
+        }
+        Text(
+            text = text,
+            fontFamily = IbmPlexSansFontFamily,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 13.5.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+/**
+ * Quiet secondary hairline button sitting on a dark anodized elevated surface.
+ */
+@Composable
+fun DmsSecondaryButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    enabled: Boolean = true,
+    accentTextColor: Color = DmsTextPrimary,
+    borderColor: Color = DmsBorderSubtle,
+    testTag: String? = null
+) {
+    val taggedModifier = if (testTag != null) modifier.testTag(testTag) else modifier
+    OutlinedButton(
+        onClick = onClick,
+        enabled = enabled,
+        shape = RoundedCornerShape(10.dp),
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+        border = BorderStroke(1.dp, if (enabled) borderColor else DmsHairline),
+        colors = ButtonDefaults.outlinedButtonColors(
+            containerColor = DmsSurfaceElevated,
+            contentColor = accentTextColor,
+            disabledContainerColor = DmsSurface,
+            disabledContentColor = DmsTextMuted
+        ),
+        modifier = taggedModifier.defaultMinSize(minHeight = 48.dp)
+    ) {
+        if (icon != null) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(modifier = Modifier.width(7.dp))
+        }
+        Text(
+            text = text,
+            fontFamily = IbmPlexSansFontFamily,
+            fontWeight = FontWeight.Medium,
+            fontSize = 13.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+/**
+ * Restrained destructive button using desaturated crimson surface and hairline stroke.
+ */
+@Composable
+fun DmsDestructiveButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    enabled: Boolean = true,
+    filled: Boolean = false,
+    testTag: String? = null
+) {
+    val taggedModifier = if (testTag != null) modifier.testTag(testTag) else modifier
+    if (filled) {
+        Button(
+            onClick = onClick,
+            enabled = enabled,
+            shape = RoundedCornerShape(10.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = DmsCrimson,
+                contentColor = DmsTextPrimary,
+                disabledContainerColor = DmsSurfaceElevated,
+                disabledContentColor = DmsTextMuted
+            ),
+            elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
+            modifier = taggedModifier.defaultMinSize(minHeight = 48.dp)
+        ) {
+            if (icon != null) {
+                Icon(icon, contentDescription = null, modifier = Modifier.size(17.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+            }
+            Text(
+                text = text,
+                fontFamily = IbmPlexSansFontFamily,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 13.5.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    } else {
+        OutlinedButton(
+            onClick = onClick,
+            enabled = enabled,
+            shape = RoundedCornerShape(10.dp),
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+            border = BorderStroke(1.dp, if (enabled) DmsCrimson.copy(alpha = 0.45f) else DmsHairline),
+            colors = ButtonDefaults.outlinedButtonColors(
+                containerColor = DmsCrimsonBg,
+                contentColor = DmsCrimson,
+                disabledContainerColor = DmsSurface,
+                disabledContentColor = DmsTextMuted
+            ),
+            modifier = taggedModifier.defaultMinSize(minHeight = 48.dp)
+        ) {
+            if (icon != null) {
+                Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(7.dp))
+            }
+            Text(
+                text = text,
+                fontFamily = IbmPlexSansFontFamily,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 13.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+/**
+ * Pill status indicator with a crisp solid dot and calm tabular mono text.
+ */
 @Composable
 fun StatusBadge(
     text: String,
@@ -103,27 +298,37 @@ fun StatusBadge(
         BadgeTone.CRIMSON -> DmsCrimson to DmsCrimsonBg
         BadgeTone.NEUTRAL -> DmsTextSecondary to DmsSlateBg
     }
-    Box(
+    Row(
         modifier = modifier
-            .clip(RoundedCornerShape(4.dp))
+            .clip(RoundedCornerShape(999.dp))
             .background(bg)
-            .border(1.dp, fg.copy(alpha = 0.6f), RoundedCornerShape(4.dp))
-            .padding(horizontal = 8.dp, vertical = 3.dp),
-        contentAlignment = Alignment.Center
+            .border(0.75.dp, fg.copy(alpha = 0.30f), RoundedCornerShape(999.dp))
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
+        Box(
+            modifier = Modifier
+                .size(6.dp)
+                .clip(CircleShape)
+                .background(fg)
+        )
         Text(
             text = text,
             color = fg,
-            fontFamily = JetBrainsMonoFontFamily,
-            fontWeight = FontWeight.Bold,
-            fontSize = 10.sp,
-            letterSpacing = 0.7.sp,
+            fontFamily = IbmPlexMonoFontFamily,
+            fontWeight = FontWeight.Medium,
+            fontSize = 10.5.sp,
+            letterSpacing = 0.6.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
     }
 }
 
+/**
+ * Editorial section heading with deliberate vertical rhythm and quiet mono metadata.
+ */
 @Composable
 fun SectionHeader(
     title: String,
@@ -133,19 +338,18 @@ fun SectionHeader(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(top = 6.dp, bottom = 6.dp),
+            .padding(top = 12.dp, bottom = 6.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
-            text = title.uppercase(Locale.US),
-            color = DmsTextSecondary,
-            style = MaterialTheme.typography.labelMedium,
-            letterSpacing = 1.1.sp
+            text = title,
+            color = DmsTextPrimary,
+            style = MaterialTheme.typography.titleMedium
         )
         if (!trailing.isNullOrBlank()) {
             Text(
-                text = trailing,
+                text = trailing.uppercase(Locale.US),
                 color = DmsTextMuted,
                 style = MaterialTheme.typography.labelSmall
             )
@@ -167,9 +371,9 @@ fun DmsToggleRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = 52.dp)
+            .defaultMinSize(minHeight = 56.dp)
             .clickable(enabled = enabled) { onCheckedChange(!checked) }
-            .padding(vertical = 6.dp),
+            .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(modifier = Modifier.weight(1f)) {
@@ -179,7 +383,7 @@ fun DmsToggleRow(
                 style = MaterialTheme.typography.titleSmall
             )
             if (subtitle.isNotBlank()) {
-                Spacer(modifier = Modifier.height(2.dp))
+                Spacer(modifier = Modifier.height(3.dp))
                 Text(
                     text = subtitle,
                     color = DmsTextSecondary,
@@ -187,7 +391,7 @@ fun DmsToggleRow(
                 )
             }
         }
-        Spacer(modifier = Modifier.width(12.dp))
+        Spacer(modifier = Modifier.width(14.dp))
         Switch(
             checked = checked,
             onCheckedChange = onCheckedChange,
@@ -197,8 +401,10 @@ fun DmsToggleRow(
                 checkedThumbColor = DmsPureBlack,
                 checkedTrackColor = accentColor,
                 uncheckedThumbColor = DmsTextSecondary,
-                uncheckedTrackColor = DmsSurfaceElevated,
-                uncheckedBorderColor = DmsBorder
+                uncheckedTrackColor = DmsSurfaceRecessed,
+                uncheckedBorderColor = DmsBorderSubtle,
+                disabledUncheckedBorderColor = DmsHairline,
+                disabledUncheckedTrackColor = DmsSurfaceRecessed
             )
         )
     }
@@ -214,21 +420,21 @@ fun DmsKeyValueRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(vertical = 4.dp),
+            .padding(vertical = 7.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
             text = label,
             color = DmsTextSecondary,
-            style = MaterialTheme.typography.bodySmall,
+            style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.weight(1f)
         )
         Spacer(modifier = Modifier.width(12.dp))
         Text(
             text = value,
             color = valueColor,
-            fontFamily = JetBrainsMonoFontFamily,
+            fontFamily = IbmPlexMonoFontFamily,
             fontSize = 12.sp,
             fontWeight = FontWeight.Medium,
             maxLines = 1,
@@ -237,6 +443,9 @@ fun DmsKeyValueRow(
     }
 }
 
+/**
+ * Left-accented editorial hardware notice strip replacing heavy full-border alert boxes.
+ */
 @Composable
 fun DmsNoticeBanner(
     icon: ImageVector,
@@ -249,36 +458,50 @@ fun DmsNoticeBanner(
         BadgeTone.EMERALD -> DmsEmerald to DmsEmeraldBg
         BadgeTone.AMBER -> DmsAmber to DmsAmberBg
         BadgeTone.CRIMSON -> DmsCrimson to DmsCrimsonBg
-        BadgeTone.NEUTRAL -> DmsTextSecondary to DmsSurfaceElevated
+        BadgeTone.NEUTRAL -> DmsTextSecondary to DmsSurface
     }
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
+            .height(IntrinsicSize.Min)
+            .clip(RoundedCornerShape(10.dp))
             .background(bg)
-            .border(1.dp, accent.copy(alpha = 0.55f), RoundedCornerShape(8.dp))
-            .padding(12.dp),
-        verticalAlignment = Alignment.Top
+            .border(0.75.dp, accent.copy(alpha = 0.22f), RoundedCornerShape(10.dp))
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = title,
-            tint = accent,
-            modifier = Modifier.size(18.dp)
+        Box(
+            modifier = Modifier
+                .width(3.dp)
+                .fillMaxHeight()
+                .background(accent.copy(alpha = 0.85f))
         )
-        Spacer(modifier = Modifier.width(10.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                color = accent,
-                style = MaterialTheme.typography.labelLarge
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.Top
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = title,
+                tint = accent,
+                modifier = Modifier
+                    .padding(top = 1.dp)
+                    .size(17.dp)
             )
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = body,
-                color = DmsTextPrimary,
-                style = MaterialTheme.typography.bodySmall
-            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    color = accent,
+                    style = MaterialTheme.typography.labelMedium
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = body,
+                    color = DmsTextPrimary.copy(alpha = 0.90f),
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
         }
     }
 }
@@ -296,8 +519,8 @@ fun DmsPresetChipGrid(
 ) {
     FlowRow(
         modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         options.forEach { (label, value) ->
             val selected = !isCustomSelected && selectedValue == value
@@ -325,41 +548,41 @@ fun DmsChip(
     testTag: String,
     modifier: Modifier = Modifier
 ) {
-    val shape = RoundedCornerShape(6.dp)
+    val shape = RoundedCornerShape(999.dp)
     Surface(
         onClick = onClick,
         shape = shape,
-        color = if (selected) DmsSurfaceElevated else DmsPureBlack,
+        color = if (selected) DmsActionPrimaryBg else DmsSurfaceRecessed,
         border = if (selected) {
-            BorderStroke(1.dp, DmsTextPrimary)
+            BorderStroke(1.dp, DmsActionPrimaryBg)
         } else {
-            BorderStroke(1.dp, DmsBorder)
+            BorderStroke(0.75.dp, DmsBorderSubtle)
         },
         modifier = modifier
             .defaultMinSize(minHeight = 40.dp)
             .testTag(testTag)
     ) {
         Box(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
             contentAlignment = Alignment.Center
         ) {
             Text(
                 text = label,
-                color = if (selected) DmsTextPrimary else DmsTextSecondary,
-                fontFamily = JetBrainsMonoFontFamily,
-                fontSize = 11.sp,
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
+                color = if (selected) DmsActionPrimaryFg else DmsTextSecondary,
+                fontFamily = IbmPlexMonoFontFamily,
+                fontSize = 11.5.sp,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
             )
         }
     }
 }
 
 @Composable
-fun DmsDivider() {
+fun DmsDivider(modifier: Modifier = Modifier) {
     HorizontalDivider(
-        modifier = Modifier.padding(vertical = 8.dp),
-        thickness = 1.dp,
-        color = DmsBorder
+        modifier = modifier.padding(vertical = 6.dp),
+        thickness = 0.75.dp,
+        color = DmsHairline
     )
 }
 

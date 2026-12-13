@@ -7,10 +7,8 @@ import android.graphics.Color
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,23 +26,23 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.NavigateBefore
+import androidx.compose.material.icons.automirrored.filled.NavigateNext
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -55,32 +53,31 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.material.icons.automirrored.filled.NavigateBefore
-import androidx.compose.material.icons.automirrored.filled.NavigateNext
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.ui.platform.LocalContext
 import io.github.c2k27.dms.core.crypto.MetadataSanitizer
 import io.github.c2k27.dms.core.storage.VaultItem
 import io.github.c2k27.dms.ui.components.BadgeTone
 import io.github.c2k27.dms.ui.components.DmsDivider
+import io.github.c2k27.dms.ui.components.DmsPrimaryButton
+import io.github.c2k27.dms.ui.components.DmsSecondaryButton
 import io.github.c2k27.dms.ui.components.StatusBadge
-import java.io.File
-import java.io.FileOutputStream
+import io.github.c2k27.dms.ui.components.dmsTextFieldColors
 import io.github.c2k27.dms.ui.theme.DmsBackground
-import io.github.c2k27.dms.ui.theme.DmsBorder
 import io.github.c2k27.dms.ui.theme.DmsCrimson
-import io.github.c2k27.dms.ui.theme.DmsEmerald
+import io.github.c2k27.dms.ui.theme.DmsHairline
 import io.github.c2k27.dms.ui.theme.DmsPureBlack
 import io.github.c2k27.dms.ui.theme.DmsSurface
 import io.github.c2k27.dms.ui.theme.DmsTextMuted
 import io.github.c2k27.dms.ui.theme.DmsTextPrimary
 import io.github.c2k27.dms.ui.theme.DmsTextSecondary
-import io.github.c2k27.dms.ui.theme.JetBrainsMonoFontFamily
+import io.github.c2k27.dms.ui.theme.IbmPlexMonoFontFamily
+import java.io.File
+import java.io.FileOutputStream
 
 sealed class ActiveVaultViewer {
     data object Closed : ActiveVaultViewer()
@@ -102,10 +99,6 @@ sealed class ActiveVaultViewer {
     ) : ActiveVaultViewer()
 }
 
-/**
- * Full-screen RAM-only encrypted image viewer under FLAG_SECURE.
- * Decodes directly from volatile byte array and recycles the Bitmap on close.
- */
 @Composable
 fun VaultPhotoViewerOverlay(
     viewer: ActiveVaultViewer.PhotoViewer,
@@ -132,50 +125,49 @@ fun VaultPhotoViewerOverlay(
             .fillMaxSize()
             .background(DmsPureBlack)
     ) {
-        // Utilitarian Header
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(DmsSurface)
-                .border(1.dp, DmsBorder)
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(
-                onClick = onClose,
+        Column(modifier = Modifier.background(DmsSurface)) {
+            Row(
                 modifier = Modifier
-                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                    .testTag("viewer_photo_close_button")
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(
-                    imageVector = Icons.Filled.Close,
-                    contentDescription = "Close encrypted photo viewer",
-                    tint = DmsTextPrimary
-                )
+                IconButton(
+                    onClick = onClose,
+                    modifier = Modifier
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        .testTag("viewer_photo_close_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Close,
+                        contentDescription = "Close encrypted photo viewer",
+                        tint = DmsTextPrimary
+                    )
+                }
+                Spacer(modifier = Modifier.width(6.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = viewer.item.displayLabel,
+                        color = DmsTextPrimary,
+                        style = MaterialTheme.typography.titleSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "${viewer.item.entity.opaqueAlias} · PINCH TO ZOOM · ZERO TEMP FILES",
+                        color = DmsTextMuted,
+                        fontFamily = IbmPlexMonoFontFamily,
+                        fontSize = 10.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                StatusBadge(text = "RAM ONLY", tone = BadgeTone.EMERALD)
             }
-            Spacer(modifier = Modifier.width(6.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = viewer.item.displayLabel,
-                    color = DmsTextPrimary,
-                    style = MaterialTheme.typography.titleSmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = "${viewer.item.entity.opaqueAlias} · PINCH TO ZOOM · ZERO TEMP FILES",
-                    color = DmsTextSecondary,
-                    fontFamily = JetBrainsMonoFontFamily,
-                    fontSize = 10.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            Spacer(modifier = Modifier.width(8.dp))
-            StatusBadge(text = "RAM ONLY", tone = BadgeTone.EMERALD)
+            HorizontalDivider(thickness = 0.75.dp, color = DmsHairline)
         }
 
-        // Zoomable / Pannable Image Surface
         Box(
             modifier = Modifier
                 .weight(1f)
@@ -219,13 +211,11 @@ fun VaultPhotoViewerOverlay(
                         tint = DmsCrimson,
                         modifier = Modifier.size(28.dp)
                     )
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
                     Text(
-                        text = "UNABLE TO DECODE IMAGE IN MEMORY",
+                        text = "Unable to decode image in memory",
                         color = DmsCrimson,
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold
+                        style = MaterialTheme.typography.titleSmall
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
@@ -239,10 +229,6 @@ fun VaultPhotoViewerOverlay(
     }
 }
 
-/**
- * Full-screen RAM-only encrypted note reader & editor.
- * Seals UTF-8 text directly into AES-256-GCM vault objects with zero temp-cache output.
- */
 @Composable
 fun VaultNoteEditorOverlay(
     editor: ActiveVaultViewer.NoteViewerEditor,
@@ -262,81 +248,64 @@ fun VaultNoteEditorOverlay(
             .fillMaxSize()
             .background(DmsBackground)
     ) {
-        // Header Bar
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(DmsSurface)
-                .border(1.dp, DmsBorder)
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(
-                onClick = onClose,
+        Column(modifier = Modifier.background(DmsSurface)) {
+            Row(
                 modifier = Modifier
-                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                    .testTag("viewer_note_close_button")
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(
-                    imageVector = Icons.Filled.Close,
-                    contentDescription = "Close encrypted note",
-                    tint = DmsTextPrimary
-                )
-            }
-            Spacer(modifier = Modifier.width(6.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = when {
-                        editor.existingItem == null -> "NEW ENCRYPTED NOTE"
-                        isEditing -> "EDIT ENCRYPTED NOTE"
-                        else -> editor.existingItem.displayLabel
-                    },
-                    color = DmsTextPrimary,
-                    fontFamily = JetBrainsMonoFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 12.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = "AES-256-GCM · RAM ONLY · ZERO TEMP FILES",
-                    color = DmsTextSecondary,
-                    fontFamily = JetBrainsMonoFontFamily,
-                    fontSize = 10.sp
-                )
-            }
-            Spacer(modifier = Modifier.width(6.dp))
-            if (!isEditing) {
-                OutlinedButton(
-                    onClick = { isEditing = true },
-                    shape = RoundedCornerShape(6.dp),
-                    border = BorderStroke(1.dp, DmsBorder),
+                IconButton(
+                    onClick = onClose,
                     modifier = Modifier
-                        .defaultMinSize(minHeight = 44.dp)
-                        .testTag("viewer_note_edit_button")
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        .testTag("viewer_note_close_button")
                 ) {
-                    Icon(Icons.Filled.Edit, contentDescription = null, modifier = Modifier.size(15.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("EDIT", fontFamily = JetBrainsMonoFontFamily, fontSize = 11.sp)
+                    Icon(
+                        imageVector = Icons.Filled.Close,
+                        contentDescription = "Close encrypted note",
+                        tint = DmsTextPrimary
+                    )
                 }
-            } else {
-                Button(
-                    onClick = { onSave(editor.existingItem, titleInput, bodyInput) },
-                    enabled = !isBusy && bodyInput.isNotEmpty(),
-                    shape = RoundedCornerShape(6.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = DmsEmerald,
-                        contentColor = DmsPureBlack
-                    ),
-                    modifier = Modifier
-                        .defaultMinSize(minHeight = 44.dp)
-                        .testTag("viewer_note_save_button")
-                ) {
-                    Icon(Icons.Filled.Save, contentDescription = null, modifier = Modifier.size(15.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("SEAL", fontFamily = JetBrainsMonoFontFamily, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                Spacer(modifier = Modifier.width(6.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = when {
+                            editor.existingItem == null -> "New Encrypted Note"
+                            isEditing -> "Edit Note"
+                            else -> editor.existingItem.displayLabel
+                        },
+                        color = DmsTextPrimary,
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "AES-256-GCM · RAM ONLY · ZERO TEMP FILES",
+                        color = DmsTextMuted,
+                        fontFamily = IbmPlexMonoFontFamily,
+                        fontSize = 10.sp
+                    )
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                if (!isEditing) {
+                    DmsSecondaryButton(
+                        text = "Edit",
+                        icon = Icons.Filled.Edit,
+                        onClick = { isEditing = true },
+                        testTag = "viewer_note_edit_button"
+                    )
+                } else {
+                    DmsPrimaryButton(
+                        text = "Seal",
+                        icon = Icons.Filled.Save,
+                        enabled = !isBusy && bodyInput.isNotEmpty(),
+                        onClick = { onSave(editor.existingItem, titleInput, bodyInput) },
+                        testTag = "viewer_note_save_button"
+                    )
                 }
             }
+            HorizontalDivider(thickness = 0.75.dp, color = DmsHairline)
         }
 
         Column(
@@ -344,23 +313,17 @@ fun VaultNoteEditorOverlay(
                 .weight(1f)
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(horizontal = 20.dp, vertical = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             if (isEditing) {
                 OutlinedTextField(
                     value = titleInput,
                     onValueChange = { titleInput = it },
-                    label = { Text("Note Title (Encrypted in Metadata)", fontFamily = JetBrainsMonoFontFamily, fontSize = 11.sp) },
+                    shape = RoundedCornerShape(10.dp),
+                    label = { Text("Note title (encrypted metadata)", style = MaterialTheme.typography.bodySmall) },
                     singleLine = true,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = DmsEmerald,
-                        unfocusedBorderColor = DmsBorder,
-                        focusedTextColor = DmsTextPrimary,
-                        unfocusedTextColor = DmsTextPrimary,
-                        focusedContainerColor = DmsPureBlack,
-                        unfocusedContainerColor = DmsPureBlack
-                    ),
+                    colors = dmsTextFieldColors(),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("note_editor_title_input")
@@ -369,16 +332,10 @@ fun VaultNoteEditorOverlay(
                 OutlinedTextField(
                     value = bodyInput,
                     onValueChange = { bodyInput = it },
-                    label = { Text("Encrypted Note Body", fontFamily = JetBrainsMonoFontFamily, fontSize = 11.sp) },
-                    minLines = 12,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = DmsEmerald,
-                        unfocusedBorderColor = DmsBorder,
-                        focusedTextColor = DmsTextPrimary,
-                        unfocusedTextColor = DmsTextPrimary,
-                        focusedContainerColor = DmsPureBlack,
-                        unfocusedContainerColor = DmsPureBlack
-                    ),
+                    shape = RoundedCornerShape(10.dp),
+                    label = { Text("Encrypted note body", style = MaterialTheme.typography.bodySmall) },
+                    minLines = 14,
+                    colors = dmsTextFieldColors(),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("note_editor_body_input")
@@ -387,24 +344,20 @@ fun VaultNoteEditorOverlay(
                 Text(
                     text = titleInput,
                     color = DmsTextPrimary,
-                    style = MaterialTheme.typography.titleMedium
+                    style = MaterialTheme.typography.headlineSmall
                 )
                 DmsDivider()
                 Text(
                     text = bodyInput.ifBlank { "(Empty note)" },
                     color = if (bodyInput.isBlank()) DmsTextMuted else DmsTextPrimary,
-                    style = MaterialTheme.typography.bodyMedium,
-                    lineHeight = 22.sp
+                    style = MaterialTheme.typography.bodyLarge,
+                    lineHeight = 24.sp
                 )
             }
         }
     }
 }
 
-/**
- * Full-screen in-app PDF viewer rendered via Android's native PdfRenderer over an immediately
- * unlinked private file descriptor (zero persistent plaintext on disk, zero external app handoff).
- */
 @Composable
 fun VaultPdfViewerOverlay(
     viewer: ActiveVaultViewer.PdfViewer,
@@ -424,7 +377,6 @@ fun VaultPdfViewerOverlay(
             val tempFile = File(pdfDir, "pdf_${MetadataSanitizer.randomHex(8)}.pdf")
             FileOutputStream(tempFile).use { it.write(viewer.pdfBytes) }
             val pfd = ParcelFileDescriptor.open(tempFile, ParcelFileDescriptor.MODE_READ_ONLY)
-            // Unlink path immediately while kernel FD remains valid until closed
             tempFile.delete()
             val renderer = PdfRenderer(pfd)
             pfd to renderer
@@ -468,50 +420,49 @@ fun VaultPdfViewerOverlay(
             .fillMaxSize()
             .background(DmsPureBlack)
     ) {
-        // Header Bar
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(DmsSurface)
-                .border(1.dp, DmsBorder)
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(
-                onClick = onClose,
+        Column(modifier = Modifier.background(DmsSurface)) {
+            Row(
                 modifier = Modifier
-                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                    .testTag("viewer_pdf_close_button")
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(
-                    imageVector = Icons.Filled.Close,
-                    contentDescription = "Close encrypted PDF viewer",
-                    tint = DmsTextPrimary
-                )
+                IconButton(
+                    onClick = onClose,
+                    modifier = Modifier
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        .testTag("viewer_pdf_close_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Close,
+                        contentDescription = "Close encrypted PDF viewer",
+                        tint = DmsTextPrimary
+                    )
+                }
+                Spacer(modifier = Modifier.width(6.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = viewer.item.displayLabel,
+                        color = DmsTextPrimary,
+                        style = MaterialTheme.typography.titleSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "${viewer.item.entity.opaqueAlias} · UNLINKED FD · ZERO EXTERNAL HANDOFF",
+                        color = DmsTextMuted,
+                        fontFamily = IbmPlexMonoFontFamily,
+                        fontSize = 10.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                StatusBadge(text = "PDF RAM", tone = BadgeTone.EMERALD)
             }
-            Spacer(modifier = Modifier.width(6.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = viewer.item.displayLabel,
-                    color = DmsTextPrimary,
-                    style = MaterialTheme.typography.titleSmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = "${viewer.item.entity.opaqueAlias} · UNLINKED FD · ZERO EXTERNAL HANDOFF",
-                    color = DmsTextSecondary,
-                    fontFamily = JetBrainsMonoFontFamily,
-                    fontSize = 10.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            Spacer(modifier = Modifier.width(8.dp))
-            StatusBadge(text = "PDF RAM", tone = BadgeTone.EMERALD)
+            HorizontalDivider(thickness = 0.75.dp, color = DmsHairline)
         }
 
-        // PDF Page Viewport
         Box(
             modifier = Modifier
                 .weight(1f)
@@ -537,7 +488,7 @@ fun VaultPdfViewerOverlay(
                     contentScale = ContentScale.Fit,
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(12.dp)
+                        .padding(14.dp)
                         .graphicsLayer(
                             scaleX = scale,
                             scaleY = scale,
@@ -556,13 +507,11 @@ fun VaultPdfViewerOverlay(
                         tint = DmsCrimson,
                         modifier = Modifier.size(28.dp)
                     )
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
                     Text(
-                        text = "UNABLE TO RENDER PDF IN MEMORY",
+                        text = "Unable to render PDF in memory",
                         color = DmsCrimson,
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold
+                        style = MaterialTheme.typography.titleSmall
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
@@ -574,61 +523,51 @@ fun VaultPdfViewerOverlay(
             }
         }
 
-        // Page Controls Bar
         if (pageCount > 0) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(DmsSurface)
-                    .border(1.dp, DmsBorder)
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                OutlinedButton(
-                    onClick = {
-                        if (safePageIndex > 0) {
-                            pageIndex = safePageIndex - 1
-                            scale = 1f
-                            offset = Offset.Zero
-                        }
-                    },
-                    enabled = safePageIndex > 0,
-                    shape = RoundedCornerShape(6.dp),
-                    border = BorderStroke(1.dp, DmsBorder),
+            Column(modifier = Modifier.background(DmsSurface)) {
+                HorizontalDivider(thickness = 0.75.dp, color = DmsHairline)
+                Row(
                     modifier = Modifier
-                        .defaultMinSize(minHeight = 48.dp)
-                        .testTag("viewer_pdf_prev_button")
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.AutoMirrored.Filled.NavigateBefore, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Text("PREV", fontFamily = JetBrainsMonoFontFamily, fontSize = 11.sp)
-                }
+                    DmsSecondaryButton(
+                        text = "Prev",
+                        icon = Icons.AutoMirrored.Filled.NavigateBefore,
+                        enabled = safePageIndex > 0,
+                        onClick = {
+                            if (safePageIndex > 0) {
+                                pageIndex = safePageIndex - 1
+                                scale = 1f
+                                offset = Offset.Zero
+                            }
+                        },
+                        testTag = "viewer_pdf_prev_button"
+                    )
 
-                Text(
-                    text = "PAGE %02d / %02d".format(safePageIndex + 1, pageCount),
-                    color = DmsTextPrimary,
-                    fontFamily = JetBrainsMonoFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 12.sp
-                )
+                    Text(
+                        text = "PAGE %02d / %02d".format(safePageIndex + 1, pageCount),
+                        color = DmsTextPrimary,
+                        fontFamily = IbmPlexMonoFontFamily,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 12.sp
+                    )
 
-                OutlinedButton(
-                    onClick = {
-                        if (safePageIndex < pageCount - 1) {
-                            pageIndex = safePageIndex + 1
-                            scale = 1f
-                            offset = Offset.Zero
-                        }
-                    },
-                    enabled = safePageIndex < pageCount - 1,
-                    shape = RoundedCornerShape(6.dp),
-                    border = BorderStroke(1.dp, DmsBorder),
-                    modifier = Modifier
-                        .defaultMinSize(minHeight = 48.dp)
-                        .testTag("viewer_pdf_next_button")
-                ) {
-                    Text("NEXT", fontFamily = JetBrainsMonoFontFamily, fontSize = 11.sp)
-                    Icon(Icons.AutoMirrored.Filled.NavigateNext, contentDescription = null, modifier = Modifier.size(18.dp))
+                    DmsSecondaryButton(
+                        text = "Next",
+                        icon = Icons.AutoMirrored.Filled.NavigateNext,
+                        enabled = safePageIndex < pageCount - 1,
+                        onClick = {
+                            if (safePageIndex < pageCount - 1) {
+                                pageIndex = safePageIndex + 1
+                                scale = 1f
+                                offset = Offset.Zero
+                            }
+                        },
+                        testTag = "viewer_pdf_next_button"
+                    )
                 }
             }
         }

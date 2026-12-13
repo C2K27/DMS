@@ -8,24 +8,24 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.unit.dp
 
 private val DmsDarkColorScheme = darkColorScheme(
-    primary = DmsTextPrimary,
-    onPrimary = DmsPureBlack,
+    primary = DmsActionPrimaryBg,
+    onPrimary = DmsActionPrimaryFg,
     primaryContainer = DmsSurfaceElevated,
     onPrimaryContainer = DmsTextPrimary,
     secondary = DmsTextSecondary,
     onSecondary = DmsPureBlack,
     secondaryContainer = DmsSurface,
     onSecondaryContainer = DmsTextPrimary,
-    tertiary = DmsLogoIndigo,
-    onTertiary = DmsTextPrimary,
+    tertiary = DmsAccentSoft,
+    onTertiary = DmsPureBlack,
     background = DmsBackground,
     onBackground = DmsTextPrimary,
     surface = DmsSurface,
     onSurface = DmsTextPrimary,
     surfaceVariant = DmsSurfaceElevated,
     onSurfaceVariant = DmsTextSecondary,
-    outline = DmsBorder,
-    outlineVariant = DmsBorderSubtle,
+    outline = DmsBorderSubtle,
+    outlineVariant = DmsBorder,
     error = DmsCrimson,
     onError = DmsTextPrimary,
     errorContainer = DmsCrimsonBg,
@@ -33,11 +33,11 @@ private val DmsDarkColorScheme = darkColorScheme(
 )
 
 val DmsShapes = Shapes(
-    extraSmall = RoundedCornerShape(4.dp),
-    small = RoundedCornerShape(6.dp),
-    medium = RoundedCornerShape(8.dp),
-    large = RoundedCornerShape(8.dp),
-    extraLarge = RoundedCornerShape(8.dp)
+    extraSmall = RoundedCornerShape(6.dp),
+    small = RoundedCornerShape(10.dp),
+    medium = RoundedCornerShape(14.dp),
+    large = RoundedCornerShape(18.dp),
+    extraLarge = RoundedCornerShape(24.dp)
 )
 
 @Composable

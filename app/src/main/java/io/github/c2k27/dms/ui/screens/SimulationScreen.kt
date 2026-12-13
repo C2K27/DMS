@@ -1,28 +1,26 @@
 package io.github.c2k27.dms.ui.screens
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Science
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -37,16 +35,16 @@ import io.github.c2k27.dms.ui.DmsUiState
 import io.github.c2k27.dms.ui.components.BadgeTone
 import io.github.c2k27.dms.ui.components.DmsCard
 import io.github.c2k27.dms.ui.components.DmsNoticeBanner
+import io.github.c2k27.dms.ui.components.DmsSecondaryButton
 import io.github.c2k27.dms.ui.components.SectionHeader
 import io.github.c2k27.dms.ui.components.StatusBadge
-import io.github.c2k27.dms.ui.theme.DmsAmber
-import io.github.c2k27.dms.ui.theme.DmsBorder
-import io.github.c2k27.dms.ui.theme.DmsCrimson
 import io.github.c2k27.dms.ui.theme.DmsEmerald
+import io.github.c2k27.dms.ui.theme.DmsHairline
 import io.github.c2k27.dms.ui.theme.DmsTextMuted
 import io.github.c2k27.dms.ui.theme.DmsTextPrimary
 import io.github.c2k27.dms.ui.theme.DmsTextSecondary
-import io.github.c2k27.dms.ui.theme.JetBrainsMonoFontFamily
+import io.github.c2k27.dms.ui.theme.IbmPlexMonoFontFamily
+import io.github.c2k27.dms.ui.theme.IbmPlexSansFontFamily
 
 private data class SimScenarioSpec(
     val id: String,
@@ -172,150 +170,181 @@ fun SimulationScreen(
 ) {
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
+        // 1. Header & Sandbox Notice
         item(key = "sim_banner") {
-            DmsNoticeBanner(
-                icon = Icons.Outlined.Science,
-                title = "ISOLATED DRY-RUN DIAGNOSTIC SANDBOX",
-                body = "All scenarios execute the real Risk Assessment and Policy Engines against your active rules in strict dry-run mode. Real vault keys, encrypted files, and live locks are NEVER modified.",
-                tone = BadgeTone.EMERALD
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column {
+                    Text(
+                        text = "POLICY & RISK SANDBOX",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = DmsTextMuted
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Simulation Mode",
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = DmsTextPrimary
+                    )
+                }
+
+                DmsNoticeBanner(
+                    icon = Icons.Outlined.Science,
+                    title = "ISOLATED DRY-RUN DIAGNOSTIC SANDBOX",
+                    body = "All scenarios execute the real Risk Assessment and Policy Engines against your active rules in strict dry-run mode. Real vault keys, encrypted files, and live locks are never modified.",
+                    tone = BadgeTone.EMERALD
+                )
+            }
         }
 
-        item(key = "sim_scenarios_header") {
-            SectionHeader(title = "Signal & Threat Scenarios", trailing = "${SIMULATION_SCENARIOS.size} TESTS")
+        // 2. Consolidated Single-Panel Hairline-Divided Scenarios List
+        item(key = "sim_scenarios_panel") {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SectionHeader(
+                    title = "Signal & Threat Scenarios",
+                    trailing = "${SIMULATION_SCENARIOS.size} TESTS"
+                )
+                DmsCard {
+                    SIMULATION_SCENARIOS.forEachIndexed { idx, spec ->
+                        if (idx > 0) {
+                            HorizontalDivider(
+                                modifier = Modifier.padding(vertical = 12.dp),
+                                thickness = 0.75.dp,
+                                color = DmsHairline
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = spec.title,
+                                    color = DmsTextPrimary,
+                                    style = MaterialTheme.typography.titleSmall
+                                )
+                                Spacer(modifier = Modifier.height(3.dp))
+                                Text(
+                                    text = spec.subtitle,
+                                    color = DmsTextSecondary,
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            DmsSecondaryButton(
+                                text = "Run",
+                                icon = Icons.Outlined.PlayArrow,
+                                onClick = { onRunScenario(spec.title, spec.signals()) },
+                                testTag = "sim_run_${spec.id}"
+                            )
+                        }
+                    }
+                }
+            }
         }
 
-        items(SIMULATION_SCENARIOS, key = { it.id }) { spec ->
-            DmsCard {
+        // 3. Consolidated Single-Panel Hairline-Divided Dry-Run Output
+        item(key = "sim_results_panel") {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Dry-Run Evaluation Output",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = DmsTextPrimary,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (state.simulationResults.isNotEmpty()) {
+                        TextButton(
+                            onClick = onClearSimulationHistory,
+                            modifier = Modifier.testTag("sim_clear_history")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.DeleteSweep,
+                                contentDescription = "Clear simulated results",
+                                tint = DmsTextSecondary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text(
+                                text = "Clear",
+                                color = DmsTextSecondary,
+                                fontFamily = IbmPlexSansFontFamily,
+                                fontWeight = FontWeight.Medium,
+                                fontSize = 13.sp
+                            )
+                        }
+                    }
+                }
+
+                DmsCard {
+                    if (state.simulationResults.isEmpty()) {
                         Text(
-                            text = spec.title,
-                            color = DmsTextPrimary,
-                            style = MaterialTheme.typography.titleSmall
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = spec.subtitle,
+                            text = "Run any scenario above to inspect calculated risk score (0-100), false-positive suppression, and dispatched Policy Engine actions.",
                             color = DmsTextSecondary,
                             style = MaterialTheme.typography.bodySmall
                         )
+                    } else {
+                        state.simulationResults.forEachIndexed { idx, res ->
+                            if (idx > 0) {
+                                HorizontalDivider(
+                                    modifier = Modifier.padding(vertical = 12.dp),
+                                    thickness = 0.75.dp,
+                                    color = DmsHairline
+                                )
+                            }
+                            val tone = when (res.riskEvaluation.level) {
+                                RiskLevel.LOW -> BadgeTone.EMERALD
+                                RiskLevel.ELEVATED -> BadgeTone.AMBER
+                                RiskLevel.HIGH -> BadgeTone.CRIMSON
+                            }
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = res.scenarioName,
+                                        color = DmsTextPrimary,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    StatusBadge(
+                                        text = "${res.riskEvaluation.level.code} · ${res.riskEvaluation.score}/100",
+                                        tone = tone
+                                    )
+                                }
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = "Rationale: ${res.riskEvaluation.rationale}",
+                                    color = DmsTextSecondary,
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = "POLICY: ${res.policyDecision.summary}",
+                                    color = if (res.riskEvaluation.falsePositiveSuppressed) DmsEmerald else DmsTextPrimary,
+                                    fontFamily = IbmPlexMonoFontFamily,
+                                    fontSize = 11.sp
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = "REAL VAULT MODIFIED: NO (ISOLATED DRY-RUN)",
+                                    color = DmsTextMuted,
+                                    fontFamily = IbmPlexMonoFontFamily,
+                                    fontSize = 10.sp
+                                )
+                            }
+                        }
                     }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    OutlinedButton(
-                        onClick = { onRunScenario(spec.title, spec.signals()) },
-                        shape = RoundedCornerShape(6.dp),
-                        border = BorderStroke(1.dp, DmsBorder),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                        modifier = Modifier
-                            .defaultMinSize(minHeight = 44.dp)
-                            .testTag("sim_run_${spec.id}")
-                    ) {
-                        Icon(Icons.Outlined.PlayArrow, contentDescription = "Run simulation", modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("RUN", fontFamily = JetBrainsMonoFontFamily, fontSize = 11.sp)
-                    }
-                }
-            }
-        }
-
-        item(key = "sim_results_header") {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                SectionHeader(
-                    title = "Dry-Run Evaluation Output",
-                    modifier = Modifier.weight(1f)
-                )
-                if (state.simulationResults.isNotEmpty()) {
-                    OutlinedButton(
-                        onClick = onClearSimulationHistory,
-                        shape = RoundedCornerShape(6.dp),
-                        border = BorderStroke(1.dp, DmsBorder),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                        modifier = Modifier
-                            .defaultMinSize(minHeight = 40.dp)
-                            .testTag("sim_clear_history")
-                    ) {
-                        Icon(Icons.Outlined.DeleteSweep, contentDescription = "Clear simulated results", modifier = Modifier.size(15.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("CLEAR", fontFamily = JetBrainsMonoFontFamily, fontSize = 10.sp)
-                    }
-                }
-            }
-        }
-
-        if (state.simulationResults.isEmpty()) {
-            item(key = "sim_results_empty") {
-                DmsCard {
-                    Text(
-                        text = "Run any scenario above to inspect calculated risk score (0-100), false-positive suppression, and dispatched Policy Engine actions.",
-                        color = DmsTextSecondary,
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                }
-            }
-        } else {
-            items(state.simulationResults.indices.toList(), key = { idx -> "sim_res_$idx" }) { idx ->
-                val res = state.simulationResults[idx]
-                val tone = when (res.riskEvaluation.level) {
-                    RiskLevel.LOW -> BadgeTone.EMERALD
-                    RiskLevel.ELEVATED -> BadgeTone.AMBER
-                    RiskLevel.HIGH -> BadgeTone.CRIMSON
-                }
-                DmsCard(
-                    borderColor = when (res.riskEvaluation.level) {
-                        RiskLevel.HIGH -> DmsCrimson.copy(alpha = 0.6f)
-                        RiskLevel.ELEVATED -> DmsAmber.copy(alpha = 0.5f)
-                        RiskLevel.LOW -> DmsBorder
-                    }
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = res.scenarioName,
-                            color = DmsTextPrimary,
-                            style = MaterialTheme.typography.titleSmall,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        StatusBadge(
-                            text = "${res.riskEvaluation.level.code} · ${res.riskEvaluation.score}/100",
-                            tone = tone
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = "RATIONALE: ${res.riskEvaluation.rationale}",
-                        color = DmsTextSecondary,
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "POLICY: ${res.policyDecision.summary}",
-                        color = if (res.riskEvaluation.falsePositiveSuppressed) DmsEmerald else DmsTextPrimary,
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontSize = 11.sp
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "REAL VAULT MODIFIED: NO (ISOLATED DRY-RUN)",
-                        color = DmsTextMuted,
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontSize = 10.sp
-                    )
                 }
             }
         }

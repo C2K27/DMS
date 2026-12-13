@@ -1,12 +1,10 @@
 package io.github.c2k27.dms.ui.screens
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -22,13 +20,9 @@ import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -47,22 +41,26 @@ import io.github.c2k27.dms.core.storage.DmsPolicyConfig
 import io.github.c2k27.dms.ui.DmsUiState
 import io.github.c2k27.dms.ui.components.BadgeTone
 import io.github.c2k27.dms.ui.components.DmsCard
+import io.github.c2k27.dms.ui.components.DmsDestructiveButton
 import io.github.c2k27.dms.ui.components.DmsDivider
 import io.github.c2k27.dms.ui.components.DmsFormatters
 import io.github.c2k27.dms.ui.components.DmsKeyValueRow
 import io.github.c2k27.dms.ui.components.DmsNoticeBanner
 import io.github.c2k27.dms.ui.components.DmsPresetChipGrid
+import io.github.c2k27.dms.ui.components.DmsPrimaryButton
+import io.github.c2k27.dms.ui.components.DmsSecondaryButton
 import io.github.c2k27.dms.ui.components.DmsToggleRow
 import io.github.c2k27.dms.ui.components.StatusBadge
-import io.github.c2k27.dms.ui.theme.DmsBorder
+import io.github.c2k27.dms.ui.components.dmsTextFieldColors
 import io.github.c2k27.dms.ui.theme.DmsCrimson
 import io.github.c2k27.dms.ui.theme.DmsEmerald
-import io.github.c2k27.dms.ui.theme.DmsPureBlack
-import io.github.c2k27.dms.ui.theme.DmsSurface
+import io.github.c2k27.dms.ui.theme.DmsHairline
+import io.github.c2k27.dms.ui.theme.DmsSurfaceElevated
 import io.github.c2k27.dms.ui.theme.DmsTextMuted
 import io.github.c2k27.dms.ui.theme.DmsTextPrimary
 import io.github.c2k27.dms.ui.theme.DmsTextSecondary
-import io.github.c2k27.dms.ui.theme.JetBrainsMonoFontFamily
+import io.github.c2k27.dms.ui.theme.IbmPlexSansFontFamily
+import io.github.c2k27.dms.ui.theme.SpaceGroteskFontFamily
 
 // All 15 required presets (+ Custom button in DmsPresetChipGrid)
 private val INACTIVITY_PRESETS: List<Pair<String, Long>> = listOf(
@@ -99,46 +97,53 @@ fun TimersScreen(
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
-        // Anchor Timestamps Card
+        // 1. Dead Man's Switch Anchor Header & Panel
         item(key = "timer_anchor_card") {
-            DmsCard {
-                Text(
-                    text = "DEAD MAN'S SWITCH ANCHOR",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = DmsTextSecondary
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                DmsKeyValueRow(
-                    label = "Last Successful Auth",
-                    value = DmsFormatters.formatTimestamp(state.policy.lastAuthTimestamp)
-                )
-                DmsKeyValueRow(
-                    label = "Last Explicit Activity",
-                    value = DmsFormatters.formatTimestamp(state.policy.lastActivityTimestamp)
-                )
-                Spacer(modifier = Modifier.height(10.dp))
-                OutlinedButton(
-                    onClick = onResetInactivityClock,
-                    shape = RoundedCornerShape(6.dp),
-                    border = BorderStroke(1.dp, DmsEmerald.copy(alpha = 0.6f)),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .defaultMinSize(minHeight = 48.dp)
-                        .testTag("timers_refresh_anchor_button")
-                ) {
-                    Icon(Icons.Outlined.Refresh, contentDescription = null, tint = DmsEmerald, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("CHECK IN · REFRESH COUNTDOWN ANCHOR", color = DmsEmerald, fontFamily = JetBrainsMonoFontFamily, fontSize = 11.sp)
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column {
+                    Text(
+                        text = "DEAD MAN'S SWITCH ANCHOR",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = DmsTextMuted
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Inactivity Timers",
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = DmsTextPrimary
+                    )
+                }
+
+                DmsCard {
+                    DmsKeyValueRow(
+                        label = "Last successful auth",
+                        value = DmsFormatters.formatTimestamp(state.policy.lastAuthTimestamp)
+                    )
+                    DmsDivider()
+                    DmsKeyValueRow(
+                        label = "Last explicit activity",
+                        value = DmsFormatters.formatTimestamp(state.policy.lastActivityTimestamp)
+                    )
+                    Spacer(modifier = Modifier.height(14.dp))
+                    DmsSecondaryButton(
+                        text = "Check In & Refresh Anchor",
+                        icon = Icons.Outlined.Refresh,
+                        accentTextColor = DmsEmerald,
+                        borderColor = DmsEmerald.copy(alpha = 0.45f),
+                        onClick = onResetInactivityClock,
+                        testTag = "timers_refresh_anchor_button",
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
             }
         }
 
-        // Level 1: Inactivity Vault Lock & Session Invalidation
+        // 2. Level 1: Inactivity Vault Lock & Session Invalidation
         item(key = "timer_lock_card") {
-            DmsCard {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -153,8 +158,8 @@ fun TimersScreen(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "VAULT LOCK & SESSION INVALIDATION",
-                            style = MaterialTheme.typography.labelMedium,
+                            text = "Vault Auto-Lock",
+                            style = MaterialTheme.typography.titleMedium,
                             color = DmsTextPrimary
                         )
                     }
@@ -164,51 +169,65 @@ fun TimersScreen(
                     )
                 }
 
-                DmsToggleRow(
-                    title = "Enable Inactivity Auto-Lock",
-                    subtitle = "Locks vault, zeroes RAM session keys, scrubs cache, and requires fresh auth",
-                    checked = state.policy.inactivityLockEnabled,
-                    onCheckedChange = { enabled -> onUpdatePolicy { it.copy(inactivityLockEnabled = enabled) } },
-                    testTag = "timer_lock_toggle"
-                )
+                DmsCard {
+                    DmsToggleRow(
+                        title = "Enable Inactivity Auto-Lock",
+                        subtitle = "Locks vault, zeroes RAM session keys, scrubs cache, and requires fresh auth",
+                        checked = state.policy.inactivityLockEnabled,
+                        onCheckedChange = { enabled -> onUpdatePolicy { it.copy(inactivityLockEnabled = enabled) } },
+                        testTag = "timer_lock_toggle"
+                    )
 
-                DmsKeyValueRow(
-                    label = "Remaining Before Lock",
-                    value = when {
-                        !state.policy.inactivityLockEnabled -> "DISABLED"
-                        state.policy.isVaultLocked -> "ALREADY LOCKED"
-                        else -> DmsFormatters.formatCountdown(state.inactivityLockRemainingMs)
-                    },
-                    valueColor = if (state.policy.inactivityLockEnabled) DmsEmerald else DmsTextMuted
-                )
+                    DmsDivider()
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Remaining before lock",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = DmsTextSecondary
+                        )
+                        Text(
+                            text = when {
+                                !state.policy.inactivityLockEnabled -> "Disabled"
+                                state.policy.isVaultLocked -> "Locked"
+                                else -> DmsFormatters.formatCountdown(state.inactivityLockRemainingMs)
+                            },
+                            fontFamily = SpaceGroteskFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 18.sp,
+                            color = if (state.policy.inactivityLockEnabled) DmsEmerald else DmsTextMuted
+                        )
+                    }
 
-                DmsDivider()
-                Text(
-                    text = "INACTIVITY LOCK THRESHOLD",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = DmsTextMuted
-                )
-                Spacer(modifier = Modifier.height(6.dp))
+                    DmsDivider()
+                    Text(
+                        text = "INACTIVITY LOCK THRESHOLD",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = DmsTextMuted
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
 
-                DmsPresetChipGrid(
-                    options = INACTIVITY_PRESETS,
-                    selectedValue = state.policy.inactivityLockMinutes,
-                    onSelect = { mins -> onUpdatePolicy { it.copy(inactivityLockMinutes = mins) } },
-                    onCustomClick = {
-                        customMinutesText = state.policy.inactivityLockMinutes.toString()
-                        customTarget = "lock"
-                    },
-                    isCustomSelected = isCustomLock,
-                    tagPrefix = "timer_lock"
-                )
+                    DmsPresetChipGrid(
+                        options = INACTIVITY_PRESETS,
+                        selectedValue = state.policy.inactivityLockMinutes,
+                        onSelect = { mins -> onUpdatePolicy { it.copy(inactivityLockMinutes = mins) } },
+                        onCustomClick = {
+                            customMinutesText = state.policy.inactivityLockMinutes.toString()
+                            customTarget = "lock"
+                        },
+                        isCustomSelected = isCustomLock,
+                        tagPrefix = "timer_lock"
+                    )
+                }
             }
         }
 
-        // Level 2A: Inactivity Cryptographic Vault Erasure
+        // 3. Level 2A: Inactivity Cryptographic Vault Erasure
         item(key = "timer_erase_card") {
-            DmsCard(
-                borderColor = if (state.policy.inactivityEraseEnabled) DmsCrimson.copy(alpha = 0.7f) else DmsBorder
-            ) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -223,8 +242,8 @@ fun TimersScreen(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "CRYPTOGRAPHIC VAULT ERASURE",
-                            style = MaterialTheme.typography.labelMedium,
+                            text = "Cryptographic Vault Erasure",
+                            style = MaterialTheme.typography.titleMedium,
                             color = DmsCrimson
                         )
                     }
@@ -234,58 +253,76 @@ fun TimersScreen(
                     )
                 }
 
-                DmsToggleRow(
-                    title = "Enable Expiration Key Destruction",
-                    subtitle = "Destroys AndroidKeyStore vault master key if no successful DMS auth occurs before expiration",
-                    checked = state.policy.inactivityEraseEnabled,
-                    onCheckedChange = { enabled ->
-                        if (enabled) {
-                            showEnableEraseWarningDialog = true
-                        } else {
-                            onUpdatePolicy { it.copy(inactivityEraseEnabled = false) }
-                        }
-                    },
-                    accentColor = DmsCrimson,
-                    testTag = "timer_erase_toggle"
-                )
+                DmsCard(
+                    borderColor = if (state.policy.inactivityEraseEnabled) DmsCrimson.copy(alpha = 0.45f) else DmsHairline
+                ) {
+                    DmsToggleRow(
+                        title = "Enable Expiration Key Destruction",
+                        subtitle = "Destroys AndroidKeyStore vault master key if no successful DMS auth occurs before expiration",
+                        checked = state.policy.inactivityEraseEnabled,
+                        onCheckedChange = { enabled ->
+                            if (enabled) {
+                                showEnableEraseWarningDialog = true
+                            } else {
+                                onUpdatePolicy { it.copy(inactivityEraseEnabled = false) }
+                            }
+                        },
+                        accentColor = DmsCrimson,
+                        testTag = "timer_erase_toggle"
+                    )
 
-                DmsKeyValueRow(
-                    label = "Remaining Before Key Destruction",
-                    value = if (state.policy.inactivityEraseEnabled) {
-                        DmsFormatters.formatCountdown(state.inactivityEraseRemainingMs)
-                    } else {
-                        "DISABLED"
-                    },
-                    valueColor = if (state.policy.inactivityEraseEnabled) DmsCrimson else DmsTextMuted
-                )
+                    DmsDivider()
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Remaining before erasure",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = DmsTextSecondary
+                        )
+                        Text(
+                            text = if (state.policy.inactivityEraseEnabled) {
+                                DmsFormatters.formatCountdown(state.inactivityEraseRemainingMs)
+                            } else {
+                                "Disabled"
+                            },
+                            fontFamily = SpaceGroteskFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 18.sp,
+                            color = if (state.policy.inactivityEraseEnabled) DmsCrimson else DmsTextMuted
+                        )
+                    }
 
-                DmsDivider()
-                Text(
-                    text = "EXPIRATION THRESHOLD (ANCHORED TO LAST AUTH)",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = DmsTextMuted
-                )
-                Spacer(modifier = Modifier.height(6.dp))
+                    DmsDivider()
+                    Text(
+                        text = "EXPIRATION THRESHOLD (ANCHORED TO LAST AUTH)",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = DmsTextMuted
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
 
-                DmsPresetChipGrid(
-                    options = INACTIVITY_PRESETS,
-                    selectedValue = state.policy.inactivityEraseMinutes,
-                    onSelect = { mins -> onUpdatePolicy { it.copy(inactivityEraseMinutes = mins) } },
-                    onCustomClick = {
-                        customMinutesText = state.policy.inactivityEraseMinutes.toString()
-                        customTarget = "erase"
-                    },
-                    isCustomSelected = isCustomErase,
-                    tagPrefix = "timer_erase"
-                )
+                    DmsPresetChipGrid(
+                        options = INACTIVITY_PRESETS,
+                        selectedValue = state.policy.inactivityEraseMinutes,
+                        onSelect = { mins -> onUpdatePolicy { it.copy(inactivityEraseMinutes = mins) } },
+                        onCustomClick = {
+                            customMinutesText = state.policy.inactivityEraseMinutes.toString()
+                            customTarget = "erase"
+                        },
+                        isCustomSelected = isCustomErase,
+                        tagPrefix = "timer_erase"
+                    )
 
-                Spacer(modifier = Modifier.height(10.dp))
-                DmsNoticeBanner(
-                    icon = Icons.Outlined.Info,
-                    title = "STRICT SCOPE BOUNDARY",
-                    body = "Inactivity expiration only destroys DMS vault keys and local encrypted blobs. Full-device factory reset is never automated by timers and remains isolated under Settings -> Device Owner controls.",
-                    tone = BadgeTone.NEUTRAL
-                )
+                    Spacer(modifier = Modifier.height(14.dp))
+                    DmsNoticeBanner(
+                        icon = Icons.Outlined.Info,
+                        title = "STRICT SCOPE BOUNDARY",
+                        body = "Inactivity expiration only destroys DMS vault keys and local encrypted blobs. Full-device factory reset is never automated by timers and remains isolated under Settings -> Device Owner controls.",
+                        tone = BadgeTone.NEUTRAL
+                    )
+                }
             }
         }
     }
@@ -294,19 +331,17 @@ fun TimersScreen(
     if (showEnableEraseWarningDialog) {
         AlertDialog(
             onDismissRequest = { showEnableEraseWarningDialog = false },
-            containerColor = DmsSurface,
-            shape = RoundedCornerShape(8.dp),
+            containerColor = DmsSurfaceElevated,
+            shape = RoundedCornerShape(16.dp),
             title = {
                 Text(
-                    text = "ARM EXPIRATION KEY DESTRUCTION?",
+                    text = "Arm Expiration Key Destruction?",
                     color = DmsCrimson,
-                    fontFamily = JetBrainsMonoFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 14.sp
+                    style = MaterialTheme.typography.titleLarge
                 )
             },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     if (!state.policy.isBackupRecent) {
                         DmsNoticeBanner(
                             icon = Icons.Filled.Warning,
@@ -323,21 +358,24 @@ fun TimersScreen(
                 }
             },
             confirmButton = {
-                Button(
+                DmsDestructiveButton(
+                    text = "Arm Timer",
+                    filled = true,
                     onClick = {
                         onUpdatePolicy { it.copy(inactivityEraseEnabled = true) }
                         showEnableEraseWarningDialog = false
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = DmsCrimson, contentColor = DmsTextPrimary),
-                    shape = RoundedCornerShape(6.dp),
-                    modifier = Modifier.testTag("confirm_arm_erase_timer")
-                ) {
-                    Text("ARM TIMER", fontFamily = JetBrainsMonoFontFamily, fontSize = 11.sp)
-                }
+                    testTag = "confirm_arm_erase_timer"
+                )
             },
             dismissButton = {
                 TextButton(onClick = { showEnableEraseWarningDialog = false }) {
-                    Text("CANCEL", color = DmsTextSecondary, fontFamily = JetBrainsMonoFontFamily)
+                    Text(
+                        text = "Cancel",
+                        color = DmsTextSecondary,
+                        fontFamily = IbmPlexSansFontFamily,
+                        fontWeight = FontWeight.Medium
+                    )
                 }
             }
         )
@@ -347,36 +385,32 @@ fun TimersScreen(
     customTarget?.let { target ->
         AlertDialog(
             onDismissRequest = { customTarget = null },
-            containerColor = DmsSurface,
-            shape = RoundedCornerShape(8.dp),
+            containerColor = DmsSurfaceElevated,
+            shape = RoundedCornerShape(16.dp),
             title = {
                 Text(
-                    text = if (target == "lock") "CUSTOM LOCK DURATION" else "CUSTOM ERASURE DURATION",
-                    fontFamily = JetBrainsMonoFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 14.sp
+                    text = if (target == "lock") "Custom Lock Duration" else "Custom Erasure Duration",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = DmsTextPrimary
                 )
             },
             text = {
                 OutlinedTextField(
                     value = customMinutesText,
                     onValueChange = { if (it.all(Char::isDigit) && it.length <= 8) customMinutesText = it },
-                    label = { Text("Duration in minutes (min 5)", fontFamily = JetBrainsMonoFontFamily, fontSize = 12.sp) },
+                    label = { Text("Duration in minutes (min 5)", fontFamily = IbmPlexSansFontFamily) },
                     singleLine = true,
+                    shape = RoundedCornerShape(10.dp),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = DmsEmerald,
-                        unfocusedBorderColor = DmsBorder,
-                        focusedTextColor = DmsTextPrimary,
-                        unfocusedTextColor = DmsTextPrimary
-                    ),
+                    colors = dmsTextFieldColors(),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("timer_custom_minutes_input")
                 )
             },
             confirmButton = {
-                Button(
+                DmsPrimaryButton(
+                    text = "Save",
                     onClick = {
                         val mins = customMinutesText.toLongOrNull()?.coerceAtLeast(5L) ?: 60L
                         if (target == "lock") {
@@ -385,16 +419,17 @@ fun TimersScreen(
                             onUpdatePolicy { it.copy(inactivityEraseMinutes = mins) }
                         }
                         customTarget = null
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = DmsEmerald, contentColor = DmsPureBlack),
-                    shape = RoundedCornerShape(6.dp)
-                ) {
-                    Text("SAVE", fontFamily = JetBrainsMonoFontFamily, fontSize = 11.sp)
-                }
+                    }
+                )
             },
             dismissButton = {
                 TextButton(onClick = { customTarget = null }) {
-                    Text("CANCEL", color = DmsTextSecondary, fontFamily = JetBrainsMonoFontFamily)
+                    Text(
+                        text = "Cancel",
+                        color = DmsTextSecondary,
+                        fontFamily = IbmPlexSansFontFamily,
+                        fontWeight = FontWeight.Medium
+                    )
                 }
             }
         )

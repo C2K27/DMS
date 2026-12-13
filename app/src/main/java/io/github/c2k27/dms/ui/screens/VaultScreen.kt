@@ -6,6 +6,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,16 +21,20 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.NoteAdd
+import androidx.compose.material.icons.automirrored.outlined.InsertDriveFile
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material.icons.automirrored.outlined.InsertDriveFile
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Image
@@ -38,16 +43,17 @@ import androidx.compose.material.icons.outlined.LockOpen
 import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -63,38 +69,35 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.c2k27.dms.core.crypto.BiometricStatus
+import io.github.c2k27.dms.core.storage.VaultCategoryFilter
 import io.github.c2k27.dms.core.storage.VaultItem
 import io.github.c2k27.dms.ui.DmsUiState
+import io.github.c2k27.dms.ui.PendingShareItem
 import io.github.c2k27.dms.ui.components.BadgeTone
 import io.github.c2k27.dms.ui.components.DmsCard
+import io.github.c2k27.dms.ui.components.DmsChip
+import io.github.c2k27.dms.ui.components.DmsDestructiveButton
 import io.github.c2k27.dms.ui.components.DmsFormatters
 import io.github.c2k27.dms.ui.components.DmsLogoMark
 import io.github.c2k27.dms.ui.components.DmsNoticeBanner
+import io.github.c2k27.dms.ui.components.DmsPrimaryButton
+import io.github.c2k27.dms.ui.components.DmsSecondaryButton
 import io.github.c2k27.dms.ui.components.SectionHeader
 import io.github.c2k27.dms.ui.components.StatusBadge
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material.icons.filled.CameraAlt
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.automirrored.filled.NoteAdd
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.IconButton
-import androidx.compose.runtime.derivedStateOf
-import io.github.c2k27.dms.core.storage.VaultCategoryFilter
-import io.github.c2k27.dms.ui.PendingShareItem
-import java.io.File
-import io.github.c2k27.dms.ui.components.DmsChip
+import io.github.c2k27.dms.ui.components.dmsTextFieldColors
 import io.github.c2k27.dms.ui.theme.DmsAmber
-import io.github.c2k27.dms.ui.theme.DmsBorder
+import io.github.c2k27.dms.ui.theme.DmsBorderSubtle
 import io.github.c2k27.dms.ui.theme.DmsCrimson
 import io.github.c2k27.dms.ui.theme.DmsEmerald
-import io.github.c2k27.dms.ui.theme.DmsPureBlack
-import io.github.c2k27.dms.ui.theme.DmsSurface
+import io.github.c2k27.dms.ui.theme.DmsHairline
 import io.github.c2k27.dms.ui.theme.DmsSurfaceElevated
+import io.github.c2k27.dms.ui.theme.DmsSurfaceRecessed
 import io.github.c2k27.dms.ui.theme.DmsTextMuted
 import io.github.c2k27.dms.ui.theme.DmsTextPrimary
 import io.github.c2k27.dms.ui.theme.DmsTextSecondary
-import io.github.c2k27.dms.ui.theme.JetBrainsMonoFontFamily
+import io.github.c2k27.dms.ui.theme.IbmPlexMonoFontFamily
+import io.github.c2k27.dms.ui.theme.IbmPlexSansFontFamily
+import java.io.File
 
 @Composable
 fun VaultScreen(
@@ -130,7 +133,6 @@ fun VaultScreen(
         return
     }
 
-    // Full-screen RAM-only Photo, PDF, or Encrypted Note Editor overlay
     when (val viewer = state.activeViewer) {
         is ActiveVaultViewer.PhotoViewer -> {
             VaultPhotoViewerOverlay(
@@ -207,10 +209,10 @@ fun VaultScreen(
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
-        // Pending Share-to-DMS Queue (explicit confirmation required after unlock)
+        // Pending Share-to-DMS Queue
         if (state.pendingSharedItems.isNotEmpty()) {
             item(key = "vault_pending_shares") {
                 DmsCard(activeFocus = true) {
@@ -220,11 +222,9 @@ fun VaultScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "INCOMING SHARE QUEUE",
-                            fontFamily = JetBrainsMonoFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 11.sp,
-                            color = DmsEmerald
+                            text = "Incoming Share Queue",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = DmsTextPrimary
                         )
                         StatusBadge(
                             text = "${state.pendingSharedItems.size} READY",
@@ -233,11 +233,11 @@ fun VaultScreen(
                     }
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "Confirm to scrub EXIF/metadata and encrypt these shared item(s) directly into the vault, or discard from volatile memory.",
+                        text = "Confirm to strip EXIF and metadata and encrypt these shared item(s) directly into the vault, or discard from RAM.",
                         style = MaterialTheme.typography.bodySmall,
                         color = DmsTextSecondary
                     )
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
                     state.pendingSharedItems.take(4).forEach { share ->
                         val desc = when (share) {
                             is PendingShareItem.SharedUri -> "FILE · ${share.mimeType}"
@@ -245,8 +245,8 @@ fun VaultScreen(
                         }
                         Text(
                             text = "• $desc",
-                            fontFamily = JetBrainsMonoFontFamily,
-                            fontSize = 10.sp,
+                            fontFamily = IbmPlexMonoFontFamily,
+                            fontSize = 11.sp,
                             color = DmsTextPrimary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -255,132 +255,86 @@ fun VaultScreen(
                     if (state.pendingSharedItems.size > 4) {
                         Text(
                             text = "+ ${state.pendingSharedItems.size - 4} more item(s)",
-                            fontFamily = JetBrainsMonoFontFamily,
-                            fontSize = 10.sp,
+                            fontFamily = IbmPlexMonoFontFamily,
+                            fontSize = 11.sp,
                             color = DmsTextMuted
                         )
                     }
-                    Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(14.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Button(
+                        DmsPrimaryButton(
+                            text = "Encrypt into Vault",
                             onClick = onImportPendingShares,
                             enabled = !state.isBusy,
-                            shape = RoundedCornerShape(6.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = DmsEmerald,
-                                contentColor = DmsPureBlack
-                            ),
-                            modifier = Modifier
-                                .weight(1f)
-                                .defaultMinSize(minHeight = 48.dp)
-                                .testTag("vault_import_shares_button")
-                        ) {
-                            Text(
-                                "ENCRYPT INTO VAULT",
-                                fontFamily = JetBrainsMonoFontFamily,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 11.sp
-                            )
-                        }
-                        OutlinedButton(
+                            testTag = "vault_import_shares_button",
+                            modifier = Modifier.weight(1f)
+                        )
+                        DmsSecondaryButton(
+                            text = "Discard",
                             onClick = onDiscardPendingShares,
                             enabled = !state.isBusy,
-                            shape = RoundedCornerShape(6.dp),
-                            border = BorderStroke(1.dp, DmsBorder),
-                            modifier = Modifier
-                                .defaultMinSize(minHeight = 48.dp)
-                                .testTag("vault_discard_shares_button")
-                        ) {
-                            Text(
-                                "DISCARD",
-                                fontFamily = JetBrainsMonoFontFamily,
-                                fontSize = 11.sp,
-                                color = DmsTextSecondary
-                            )
-                        }
+                            accentTextColor = DmsTextSecondary,
+                            testTag = "vault_discard_shares_button"
+                        )
                     }
                 }
             }
         }
 
-        // Zero-metadata + Copy Notice
-        item(key = "vault_notice") {
-            DmsNoticeBanner(
-                icon = Icons.Outlined.Info,
-                title = "COPY-ONLY IMPORT · ZERO-GALLERY CAMERA",
-                body = "Importing copies files into the encrypted vault and strips EXIF/GPS/document metadata before AES-256-GCM sealing. Direct Camera captures write only to private cache, scrub EXIF, seal, and shred the temp file, never touching DCIM/Gallery.",
-                tone = BadgeTone.AMBER
-            )
-        }
-
-        // Action Bar
-        item(key = "vault_actions") {
-            DmsCard(activeFocus = true) {
+        // Editorial Unlocked Vault Header + Primary Controls
+        item(key = "vault_header_controls") {
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.Top
                 ) {
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "VAULT SESSION ACTIVE",
-                            fontFamily = JetBrainsMonoFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 12.sp,
+                            style = MaterialTheme.typography.labelMedium,
                             color = DmsEmerald
                         )
+                        Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "${state.vaultItems.size} SEALED OBJECT(S) · RANDOMIZED FILENAMES",
-                            fontFamily = JetBrainsMonoFontFamily,
-                            fontSize = 10.sp,
-                            color = DmsTextSecondary
+                            text = "Encrypted Vault",
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = DmsTextPrimary
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "${state.vaultItems.size} sealed object(s) · randomized filenames",
+                            fontFamily = IbmPlexMonoFontFamily,
+                            fontSize = 11.sp,
+                            color = DmsTextMuted
                         )
                     }
                     StatusBadge(text = "UNLOCKED", tone = BadgeTone.EMERALD)
                 }
 
-                Spacer(modifier = Modifier.height(10.dp))
-
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Button(
+                    DmsPrimaryButton(
+                        text = "Import",
+                        icon = Icons.Filled.Add,
                         onClick = { importLauncher.launch(arrayOf("*/*")) },
                         enabled = !state.isBusy,
-                        shape = RoundedCornerShape(6.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = DmsEmerald,
-                            contentColor = DmsPureBlack
-                        ),
-                        modifier = Modifier
-                            .weight(1f)
-                            .defaultMinSize(minHeight = 48.dp)
-                            .testTag("vault_import_button")
-                    ) {
-                        Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("IMPORT", fontFamily = JetBrainsMonoFontFamily, fontWeight = FontWeight.Bold, fontSize = 11.sp)
-                    }
-
-                    OutlinedButton(
+                        testTag = "vault_import_button",
+                        modifier = Modifier.weight(1f)
+                    )
+                    DmsSecondaryButton(
+                        text = "New Note",
+                        icon = Icons.AutoMirrored.Filled.NoteAdd,
                         onClick = onNewNote,
                         enabled = !state.isBusy,
-                        shape = RoundedCornerShape(6.dp),
-                        border = BorderStroke(1.dp, DmsBorder),
-                        modifier = Modifier
-                            .weight(1f)
-                            .defaultMinSize(minHeight = 48.dp)
-                            .testTag("vault_new_note_button")
-                    ) {
-                        Icon(Icons.AutoMirrored.Filled.NoteAdd, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("NEW NOTE", fontFamily = JetBrainsMonoFontFamily, fontSize = 11.sp)
-                    }
-
+                        testTag = "vault_new_note_button",
+                        modifier = Modifier.weight(1f)
+                    )
                     OutlinedButton(
                         onClick = {
                             val (file, uri) = onPrepareCameraCapture()
@@ -388,73 +342,65 @@ fun VaultScreen(
                             cameraCaptureLauncher.launch(uri)
                         },
                         enabled = !state.isBusy,
-                        shape = RoundedCornerShape(6.dp),
-                        border = BorderStroke(1.dp, DmsBorder),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, DmsBorderSubtle),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = DmsSurfaceElevated,
+                            contentColor = DmsTextPrimary
+                        ),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
                         modifier = Modifier
-                            .defaultMinSize(minHeight = 48.dp)
+                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                             .testTag("vault_camera_button")
                     ) {
-                        Icon(Icons.Filled.CameraAlt, contentDescription = "Direct vault camera", modifier = Modifier.size(16.dp))
+                        Icon(Icons.Filled.CameraAlt, contentDescription = "Direct vault camera", modifier = Modifier.size(18.dp))
                     }
-
                     OutlinedButton(
                         onClick = onLockVault,
-                        shape = RoundedCornerShape(6.dp),
-                        border = BorderStroke(1.dp, DmsBorder),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, DmsBorderSubtle),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = DmsSurfaceElevated,
+                            contentColor = DmsTextPrimary
+                        ),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
                         modifier = Modifier
-                            .defaultMinSize(minHeight = 48.dp)
+                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                             .testTag("vault_lock_now_button")
                     ) {
-                        Icon(Icons.Filled.Lock, contentDescription = "Lock vault", modifier = Modifier.size(16.dp))
+                        Icon(Icons.Filled.Lock, contentDescription = "Lock vault", modifier = Modifier.size(18.dp))
                     }
                 }
 
-                if (state.vaultItems.isNotEmpty()) {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    OutlinedButton(
-                        onClick = { showEraseAllDialog = true },
-                        shape = RoundedCornerShape(6.dp),
-                        border = BorderStroke(1.dp, DmsCrimson.copy(alpha = 0.7f)),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .defaultMinSize(minHeight = 48.dp)
-                            .testTag("vault_erase_all_button")
-                    ) {
-                        Icon(Icons.Filled.DeleteForever, contentDescription = null, tint = DmsCrimson, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "CRYPTOGRAPHIC FULL-VAULT ERASURE",
-                            color = DmsCrimson,
-                            fontFamily = JetBrainsMonoFontFamily,
-                            fontSize = 11.sp
-                        )
-                    }
-                }
+                DmsNoticeBanner(
+                    icon = Icons.Outlined.Info,
+                    title = "COPY-ONLY IMPORT · ZERO-GALLERY CAMERA",
+                    body = "Importing copies files into the encrypted vault and strips EXIF/GPS/document metadata before AES-256-GCM sealing. Direct Camera captures write only to private cache, scrub EXIF, seal, and shred the temp file, never touching DCIM/Gallery.",
+                    tone = BadgeTone.AMBER
+                )
             }
         }
 
-        // In-Memory Search & Category Filter Bar (Zero disk index)
+        // In-Memory Search & Category Filter Bar
         if (state.vaultItems.isNotEmpty()) {
             item(key = "vault_search_filter") {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedTextField(
                         value = state.vaultSearchQuery,
                         onValueChange = onSearchQueryChange,
+                        shape = RoundedCornerShape(12.dp),
                         placeholder = {
                             Text(
-                                text = "Search decrypted labels or aliases in memory…",
+                                text = "Search decrypted names or aliases in memory",
                                 color = DmsTextMuted,
-                                fontFamily = JetBrainsMonoFontFamily,
-                                fontSize = 11.sp
+                                style = MaterialTheme.typography.bodySmall
                             )
                         },
                         leadingIcon = {
                             Icon(
                                 imageVector = Icons.Filled.Search,
                                 contentDescription = "Search vault",
-                                tint = DmsTextSecondary,
+                                tint = DmsTextMuted,
                                 modifier = Modifier.size(18.dp)
                             )
                         },
@@ -474,14 +420,7 @@ fun VaultScreen(
                             }
                         },
                         singleLine = true,
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = DmsTextPrimary,
-                            unfocusedBorderColor = DmsBorder,
-                            focusedTextColor = DmsTextPrimary,
-                            unfocusedTextColor = DmsTextPrimary,
-                            focusedContainerColor = DmsPureBlack,
-                            unfocusedContainerColor = DmsPureBlack
-                        ),
+                        colors = dmsTextFieldColors(),
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("vault_search_input")
@@ -491,7 +430,7 @@ fun VaultScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         VaultCategoryFilter.entries.forEach { category ->
                             DmsChip(
@@ -506,77 +445,92 @@ fun VaultScreen(
             }
         }
 
-        item(key = "vault_list_header") {
-            SectionHeader(
-                title = "Encrypted Vault Objects",
-                trailing = if (state.vaultItems.size != filteredItems.size) {
-                    "${filteredItems.size}/${state.vaultItems.size} SHOWN"
-                } else {
-                    "PER-FILE AES-256-GCM DEK"
-                }
-            )
-        }
+        item(key = "vault_list_section") {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SectionHeader(
+                    title = "Sealed Objects",
+                    trailing = if (state.vaultItems.size != filteredItems.size) {
+                        "${filteredItems.size}/${state.vaultItems.size} SHOWN"
+                    } else {
+                        "AES-256-GCM DEK"
+                    }
+                )
 
-        if (state.vaultItems.isEmpty()) {
-            item(key = "vault_empty") {
-                DmsCard {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 12.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.LockOpen,
-                            contentDescription = "Empty vault",
-                            tint = DmsTextMuted,
-                            modifier = Modifier.size(28.dp)
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
+                if (state.vaultItems.isEmpty()) {
+                    DmsCard {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 18.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.LockOpen,
+                                contentDescription = "Empty vault",
+                                tint = DmsTextMuted,
+                                modifier = Modifier.size(28.dp)
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Text(
+                                text = "Vault is empty",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = DmsTextPrimary
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = "Import photos, videos, PDFs, or write encrypted notes directly inside DMS. Each object gets its own 256-bit key wrapped by AndroidKeyStore.",
+                                color = DmsTextSecondary,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                    }
+                } else if (filteredItems.isEmpty()) {
+                    DmsCard {
                         Text(
-                            text = "VAULT EMPTY",
-                            fontFamily = JetBrainsMonoFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 13.sp,
+                            text = "No matching objects",
+                            style = MaterialTheme.typography.titleSmall,
                             color = DmsTextPrimary
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "Import photos, videos, PDFs, or create encrypted notes directly inside DMS. Each object receives a unique 256-bit key wrapped by AndroidKeyStore and a randomized internal filename.",
+                            text = "Clear the search query or switch category filter to view all ${state.vaultItems.size} sealed object(s).",
                             color = DmsTextSecondary,
                             style = MaterialTheme.typography.bodySmall
                         )
                     }
+                } else {
+                    DmsCard {
+                        filteredItems.forEachIndexed { index, item ->
+                            if (index > 0) {
+                                HorizontalDivider(
+                                    modifier = Modifier.padding(vertical = 12.dp),
+                                    thickness = 0.75.dp,
+                                    color = DmsHairline
+                                )
+                            }
+                            VaultItemRow(
+                                item = item,
+                                onPreview = { onPreviewItem(item) },
+                                onExport = {
+                                    pendingExportItem = item
+                                    exportDecryptedLauncher.launch(item.displayLabel)
+                                },
+                                onErase = { itemToErase = item }
+                            )
+                        }
+                    }
                 }
             }
-        } else if (filteredItems.isEmpty()) {
-            item(key = "vault_filter_empty") {
-                DmsCard {
-                    Text(
-                        text = "NO MATCHING VAULT OBJECTS",
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 12.sp,
-                        color = DmsTextPrimary
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "Clear the search query or switch category filter to view all ${state.vaultItems.size} sealed object(s).",
-                        color = DmsTextSecondary,
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                }
-            }
-        } else {
-            items(filteredItems, key = { it.entity.id }) { item ->
-                VaultItemCard(
-                    item = item,
-                    onPreview = { onPreviewItem(item) },
-                    onExport = {
-                        pendingExportItem = item
-                        exportDecryptedLauncher.launch(item.displayLabel)
-                    },
-                    onErase = { itemToErase = item }
+        }
+
+        if (state.vaultItems.isNotEmpty()) {
+            item(key = "vault_erase_all_footer") {
+                DmsDestructiveButton(
+                    text = "Cryptographic Full-Vault Erasure",
+                    icon = Icons.Filled.DeleteForever,
+                    onClick = { showEraseAllDialog = true },
+                    testTag = "vault_erase_all_button",
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
         }
@@ -586,15 +540,13 @@ fun VaultScreen(
     itemToErase?.let { target ->
         AlertDialog(
             onDismissRequest = { itemToErase = null },
-            containerColor = DmsSurface,
-            shape = RoundedCornerShape(8.dp),
+            containerColor = DmsSurfaceElevated,
+            shape = RoundedCornerShape(16.dp),
             title = {
                 Text(
-                    text = "ERASE VAULT OBJECT",
+                    text = "Erase Vault Object",
                     color = DmsCrimson,
-                    fontFamily = JetBrainsMonoFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 14.sp
+                    style = MaterialTheme.typography.titleLarge
                 )
             },
             text = {
@@ -605,21 +557,24 @@ fun VaultScreen(
                 )
             },
             confirmButton = {
-                Button(
+                DmsDestructiveButton(
+                    text = "Erase Key & Blob",
+                    filled = true,
                     onClick = {
                         onEraseSingleItem(target)
                         itemToErase = null
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = DmsCrimson, contentColor = DmsTextPrimary),
-                    shape = RoundedCornerShape(6.dp),
-                    modifier = Modifier.testTag("confirm_single_file_erase")
-                ) {
-                    Text("ERASE KEY & BLOB", fontFamily = JetBrainsMonoFontFamily, fontSize = 11.sp)
-                }
+                    testTag = "confirm_single_file_erase"
+                )
             },
             dismissButton = {
                 TextButton(onClick = { itemToErase = null }) {
-                    Text("CANCEL", color = DmsTextSecondary, fontFamily = JetBrainsMonoFontFamily)
+                    Text(
+                        "Cancel",
+                        color = DmsTextSecondary,
+                        fontFamily = IbmPlexSansFontFamily,
+                        fontWeight = FontWeight.Medium
+                    )
                 }
             }
         )
@@ -629,19 +584,17 @@ fun VaultScreen(
     if (showEraseAllDialog) {
         AlertDialog(
             onDismissRequest = { showEraseAllDialog = false },
-            containerColor = DmsSurface,
-            shape = RoundedCornerShape(8.dp),
+            containerColor = DmsSurfaceElevated,
+            shape = RoundedCornerShape(16.dp),
             title = {
                 Text(
-                    text = "FULL-VAULT CRYPTOGRAPHIC ERASURE",
+                    text = "Full-Vault Cryptographic Erasure",
                     color = DmsCrimson,
-                    fontFamily = JetBrainsMonoFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 14.sp
+                    style = MaterialTheme.typography.titleLarge
                 )
             },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (!state.policy.isBackupRecent) {
                         DmsNoticeBanner(
                             icon = Icons.Filled.Warning,
@@ -658,21 +611,24 @@ fun VaultScreen(
                 }
             },
             confirmButton = {
-                Button(
+                DmsDestructiveButton(
+                    text = "Destroy Master Key",
+                    filled = true,
                     onClick = {
                         showEraseAllDialog = false
                         onEraseEntireVault()
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = DmsCrimson, contentColor = DmsTextPrimary),
-                    shape = RoundedCornerShape(6.dp),
-                    modifier = Modifier.testTag("confirm_full_vault_erase")
-                ) {
-                    Text("DESTROY MASTER KEY", fontFamily = JetBrainsMonoFontFamily, fontSize = 11.sp)
-                }
+                    testTag = "confirm_full_vault_erase"
+                )
             },
             dismissButton = {
                 TextButton(onClick = { showEraseAllDialog = false }) {
-                    Text("CANCEL", color = DmsTextSecondary, fontFamily = JetBrainsMonoFontFamily)
+                    Text(
+                        "Cancel",
+                        color = DmsTextSecondary,
+                        fontFamily = IbmPlexSansFontFamily,
+                        fontWeight = FontWeight.Medium
+                    )
                 }
             }
         )
@@ -694,48 +650,38 @@ private fun VaultAuthGate(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .padding(16.dp),
+            .padding(horizontal = 24.dp, vertical = 20.dp),
         contentAlignment = Alignment.Center
     ) {
-        DmsCard(
-            activeFocus = true,
-            modifier = Modifier.fillMaxWidth()
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                DmsLogoMark(size = 32.dp)
-                Column {
-                    Text(
-                        text = if (state.policy.pinConfigured) "VAULT LOCKED" else "INITIALIZE LOCAL VAULT PIN",
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 14.sp,
-                        color = DmsTextPrimary
-                    )
-                    Text(
-                        text = "${state.vaultFileCount} SEALED OBJECT(S) · ZERO-KNOWLEDGE LOCAL AUTH",
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontSize = 10.sp,
-                        color = DmsTextSecondary
-                    )
-                }
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                DmsLogoMark(size = 40.dp)
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = if (state.policy.pinConfigured) "Vault Locked" else "Create Local PIN",
+                    style = MaterialTheme.typography.displaySmall,
+                    color = DmsTextPrimary
+                )
+                Text(
+                    text = "${state.vaultFileCount} SEALED OBJECT(S) · ZERO-KNOWLEDGE LOCAL AUTH",
+                    fontFamily = IbmPlexMonoFontFamily,
+                    fontSize = 11.sp,
+                    letterSpacing = 0.7.sp,
+                    color = DmsTextMuted
+                )
+                Text(
+                    text = if (state.policy.pinConfigured) {
+                        "Authenticate to establish an in-memory vault session. Filenames and keys stay encrypted while locked."
+                    } else {
+                        "Set a local DMS PIN stored only as a salted PBKDF2-HMAC-SHA256 digest. No accounts or cloud credentials."
+                    },
+                    color = DmsTextSecondary,
+                    style = MaterialTheme.typography.bodyMedium
+                )
             }
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            Text(
-                text = if (state.policy.pinConfigured) {
-                    "Authenticate to establish an in-memory vault session. Filenames and keys remain encrypted while locked."
-                } else {
-                    "Set a local DMS PIN (stored as a salted PBKDF2-HMAC-SHA256 digest only). No accounts, emails, or cloud credentials are used."
-                },
-                color = DmsTextSecondary,
-                style = MaterialTheme.typography.bodySmall
-            )
-
-            Spacer(modifier = Modifier.height(12.dp))
 
             val lockoutActive = state.pinLockoutRemainingMs > 0L
 
@@ -746,149 +692,121 @@ private fun VaultAuthGate(
                     body = "Unlock the vault to inspect and encrypt the incoming shared item(s), or discard them.",
                     tone = BadgeTone.EMERALD
                 )
-                Spacer(modifier = Modifier.height(10.dp))
             }
 
             if (lockoutActive) {
                 DmsNoticeBanner(
                     icon = Icons.Filled.Warning,
-                    title = "PIN BACKOFF ACTIVE · ${DmsFormatters.formatCountdown(state.pinLockoutRemainingMs)}",
-                    body = "Repeated invalid PIN attempts triggered exponential lockout. Wait for the timer to expire or authenticate via biometrics if enabled.",
+                    title = "PIN BACKOFF · ${DmsFormatters.formatCountdown(state.pinLockoutRemainingMs)}",
+                    body = "Repeated invalid PIN attempts triggered exponential lockout. Wait for the timer or use biometrics if enabled.",
                     tone = BadgeTone.AMBER
                 )
-                Spacer(modifier = Modifier.height(10.dp))
             }
 
-            OutlinedTextField(
-                value = pinInput,
-                onValueChange = {
-                    if (it.length <= 16 && it.all(Char::isDigit)) {
-                        pinInput = it
-                        localError = null
-                    }
-                },
-                enabled = !lockoutActive && !state.isBusy,
-                label = {
-                    Text(
-                        if (state.policy.pinConfigured) "DMS PIN" else "New DMS PIN (4-16 digits)",
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontSize = 12.sp
-                    )
-                },
-                singleLine = true,
-                visualTransformation = PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = DmsEmerald,
-                    unfocusedBorderColor = DmsBorder,
-                    focusedTextColor = DmsTextPrimary,
-                    unfocusedTextColor = DmsTextPrimary
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("vault_pin_input")
-            )
-
-            if (!state.policy.pinConfigured) {
-                Spacer(modifier = Modifier.height(8.dp))
+            DmsCard {
                 OutlinedTextField(
-                    value = confirmPinInput,
+                    value = pinInput,
                     onValueChange = {
                         if (it.length <= 16 && it.all(Char::isDigit)) {
-                            confirmPinInput = it
+                            pinInput = it
                             localError = null
                         }
                     },
-                    label = { Text("Confirm DMS PIN", fontFamily = JetBrainsMonoFontFamily, fontSize = 12.sp) },
+                    enabled = !lockoutActive && !state.isBusy,
+                    shape = RoundedCornerShape(10.dp),
+                    label = {
+                        Text(
+                            if (state.policy.pinConfigured) "DMS PIN" else "New DMS PIN (4-16 digits)",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    },
                     singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = DmsEmerald,
-                        unfocusedBorderColor = DmsBorder,
-                        focusedTextColor = DmsTextPrimary,
-                        unfocusedTextColor = DmsTextPrimary
-                    ),
+                    colors = dmsTextFieldColors(),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .testTag("vault_pin_confirm_input")
+                        .testTag("vault_pin_input")
                 )
-            }
 
-            localError?.let { err ->
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(text = err, color = DmsCrimson, style = MaterialTheme.typography.bodySmall)
-            }
+                if (!state.policy.pinConfigured) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    OutlinedTextField(
+                        value = confirmPinInput,
+                        onValueChange = {
+                            if (it.length <= 16 && it.all(Char::isDigit)) {
+                                confirmPinInput = it
+                                localError = null
+                            }
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        label = { Text("Confirm DMS PIN", style = MaterialTheme.typography.bodySmall) },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        colors = dmsTextFieldColors(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("vault_pin_confirm_input")
+                    )
+                }
 
-            if (state.policy.failedAuthCount > 0 && !lockoutActive) {
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = "Failed authentication attempts recorded: ${state.policy.failedAuthCount}",
-                    color = DmsAmber,
-                    fontFamily = JetBrainsMonoFontFamily,
-                    fontSize = 11.sp
-                )
-            }
+                localError?.let { err ->
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(text = err, color = DmsCrimson, style = MaterialTheme.typography.bodySmall)
+                }
 
-            Spacer(modifier = Modifier.height(14.dp))
+                if (state.policy.failedAuthCount > 0 && !lockoutActive) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "Failed authentication attempts recorded: ${state.policy.failedAuthCount}",
+                        color = DmsAmber,
+                        fontFamily = IbmPlexMonoFontFamily,
+                        fontSize = 11.sp
+                    )
+                }
 
-            Button(
-                onClick = {
-                    if (state.policy.pinConfigured) {
-                        onUnlockWithPin(pinInput)
-                        pinInput = ""
-                    } else {
-                        when {
-                            pinInput.length < 4 -> localError = "PIN must be at least 4 digits."
-                            pinInput != confirmPinInput -> localError = "PIN entries do not match."
-                            else -> {
-                                onConfigurePin(pinInput)
-                                pinInput = ""
-                                confirmPinInput = ""
+                Spacer(modifier = Modifier.height(16.dp))
+
+                DmsPrimaryButton(
+                    text = when {
+                        lockoutActive -> "Locked out (${DmsFormatters.formatCountdown(state.pinLockoutRemainingMs)})"
+                        state.policy.pinConfigured -> "Unlock with PIN"
+                        else -> "Set PIN & Open Vault"
+                    },
+                    onClick = {
+                        if (state.policy.pinConfigured) {
+                            onUnlockWithPin(pinInput)
+                            pinInput = ""
+                        } else {
+                            when {
+                                pinInput.length < 4 -> localError = "PIN must be at least 4 digits."
+                                pinInput != confirmPinInput -> localError = "PIN entries do not match."
+                                else -> {
+                                    onConfigurePin(pinInput)
+                                    pinInput = ""
+                                    confirmPinInput = ""
+                                }
                             }
                         }
-                    }
-                },
-                enabled = !lockoutActive && pinInput.length >= 4 && !state.isBusy,
-                shape = RoundedCornerShape(6.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = DmsEmerald,
-                    contentColor = DmsPureBlack
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .defaultMinSize(minHeight = 48.dp)
-                    .testTag("vault_unlock_submit_button")
-            ) {
-                Text(
-                    text = when {
-                        lockoutActive -> "LOCKED OUT (${DmsFormatters.formatCountdown(state.pinLockoutRemainingMs)})"
-                        state.policy.pinConfigured -> "UNLOCK WITH PIN"
-                        else -> "SET PIN & OPEN VAULT"
                     },
-                    fontFamily = JetBrainsMonoFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 12.sp
+                    enabled = !lockoutActive && pinInput.length >= 4 && !state.isBusy,
+                    testTag = "vault_unlock_submit_button",
+                    modifier = Modifier.fillMaxWidth()
                 )
-            }
 
-            if (state.policy.pinConfigured &&
-                state.policy.biometricEnabled &&
-                state.biometricStatus == BiometricStatus.AVAILABLE
-            ) {
-                Spacer(modifier = Modifier.height(8.dp))
-                OutlinedButton(
-                    onClick = onRequestBiometricUnlock,
-                    shape = RoundedCornerShape(6.dp),
-                    border = BorderStroke(1.dp, DmsBorder),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .defaultMinSize(minHeight = 48.dp)
-                        .testTag("vault_biometric_button")
+                if (state.policy.pinConfigured &&
+                    state.policy.biometricEnabled &&
+                    state.biometricStatus == BiometricStatus.AVAILABLE
                 ) {
-                    Icon(Icons.Filled.Fingerprint, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("UNLOCK WITH BIOMETRICS", fontFamily = JetBrainsMonoFontFamily, fontSize = 11.sp)
+                    Spacer(modifier = Modifier.height(10.dp))
+                    DmsSecondaryButton(
+                        text = "Unlock with Biometrics",
+                        icon = Icons.Filled.Fingerprint,
+                        onClick = onRequestBiometricUnlock,
+                        testTag = "vault_biometric_button",
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
             }
         }
@@ -896,7 +814,7 @@ private fun VaultAuthGate(
 }
 
 @Composable
-private fun VaultItemCard(
+private fun VaultItemRow(
     item: VaultItem,
     onPreview: () -> Unit,
     onExport: () -> Unit,
@@ -909,27 +827,27 @@ private fun VaultItemCard(
         else -> Icons.AutoMirrored.Outlined.InsertDriveFile
     }
 
-    DmsCard {
+    Column {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
                 modifier = Modifier
-                    .size(36.dp)
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(DmsSurfaceElevated)
-                    .border(1.dp, DmsBorder, RoundedCornerShape(6.dp)),
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(DmsSurfaceRecessed)
+                    .border(0.75.dp, DmsHairline, RoundedCornerShape(10.dp)),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = fileIcon,
                     contentDescription = item.mimeType,
                     tint = DmsTextPrimary,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(19.dp)
                 )
             }
-            Spacer(modifier = Modifier.width(10.dp))
+            Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = item.displayLabel,
@@ -938,23 +856,25 @@ private fun VaultItemCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = "${item.entity.opaqueAlias} · ${DmsFormatters.formatBytes(item.entity.sizeBytes)} · SHA ${item.entity.sha256Hash.take(10)}",
+                    text = "${item.entity.opaqueAlias} · ${DmsFormatters.formatBytes(item.entity.sizeBytes)} · ${item.sanitizationCode}",
                     color = DmsTextSecondary,
-                    fontFamily = JetBrainsMonoFontFamily,
-                    fontSize = 10.sp,
+                    fontFamily = IbmPlexMonoFontFamily,
+                    fontSize = 10.5.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
+            Spacer(modifier = Modifier.width(8.dp))
             StatusBadge(text = "SCRUBBED", tone = BadgeTone.EMERALD)
         }
 
         Spacer(modifier = Modifier.height(6.dp))
         Text(
-            text = "DISK: ${item.entity.encryptedFileName.take(16)}… · META: ${item.sanitizationCode}",
+            text = "SHA ${item.entity.sha256Hash.take(12)} · ${item.entity.encryptedFileName.take(16)}...",
             color = DmsTextMuted,
-            fontFamily = JetBrainsMonoFontFamily,
+            fontFamily = IbmPlexMonoFontFamily,
             fontSize = 10.sp
         )
 
@@ -962,57 +882,34 @@ private fun VaultItemCard(
 
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            OutlinedButton(
+            val openLabel = if (item.mimeType.startsWith("image/") || item.mimeType.startsWith("text/") || item.mimeType.contains("pdf")) {
+                "Open"
+            } else {
+                "View"
+            }
+            DmsSecondaryButton(
+                text = openLabel,
+                icon = Icons.Outlined.Visibility,
                 onClick = onPreview,
-                shape = RoundedCornerShape(6.dp),
-                border = BorderStroke(1.dp, DmsBorder),
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-                modifier = Modifier
-                    .weight(1f)
-                    .defaultMinSize(minHeight = 44.dp)
-                    .testTag("vault_item_view_${item.entity.opaqueAlias}")
-            ) {
-                Icon(Icons.Outlined.Visibility, contentDescription = null, modifier = Modifier.size(15.dp))
-                Spacer(modifier = Modifier.width(4.dp))
-                val inRamLabel = if (item.mimeType.startsWith("image/") || item.mimeType.startsWith("text/")) {
-                    "OPEN"
-                } else {
-                    "VIEW"
-                }
-                Text(inRamLabel, fontFamily = JetBrainsMonoFontFamily, fontSize = 10.sp)
-            }
-
-            OutlinedButton(
+                testTag = "vault_item_view_${item.entity.opaqueAlias}",
+                modifier = Modifier.weight(1f)
+            )
+            DmsSecondaryButton(
+                text = "Export",
+                icon = Icons.Outlined.Download,
                 onClick = onExport,
-                shape = RoundedCornerShape(6.dp),
-                border = BorderStroke(1.dp, DmsBorder),
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-                modifier = Modifier
-                    .weight(1f)
-                    .defaultMinSize(minHeight = 44.dp)
-                    .testTag("vault_item_export_${item.entity.opaqueAlias}")
-            ) {
-                Icon(Icons.Outlined.Download, contentDescription = null, modifier = Modifier.size(15.dp))
-                Spacer(modifier = Modifier.width(4.dp))
-                Text("EXPORT", fontFamily = JetBrainsMonoFontFamily, fontSize = 10.sp)
-            }
-
-            OutlinedButton(
+                testTag = "vault_item_export_${item.entity.opaqueAlias}",
+                modifier = Modifier.weight(1f)
+            )
+            DmsDestructiveButton(
+                text = "Erase",
+                icon = Icons.Filled.DeleteForever,
                 onClick = onErase,
-                shape = RoundedCornerShape(6.dp),
-                border = BorderStroke(1.dp, DmsCrimson.copy(alpha = 0.6f)),
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-                modifier = Modifier
-                    .weight(1f)
-                    .defaultMinSize(minHeight = 44.dp)
-                    .testTag("vault_item_erase_${item.entity.opaqueAlias}")
-            ) {
-                Icon(Icons.Filled.DeleteForever, contentDescription = null, tint = DmsCrimson, modifier = Modifier.size(15.dp))
-                Spacer(modifier = Modifier.width(4.dp))
-                Text("ERASE", color = DmsCrimson, fontFamily = JetBrainsMonoFontFamily, fontSize = 10.sp)
-            }
+                testTag = "vault_item_erase_${item.entity.opaqueAlias}",
+                modifier = Modifier.weight(1f)
+            )
         }
     }
 }
