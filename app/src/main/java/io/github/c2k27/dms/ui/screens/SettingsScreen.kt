@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.Pin
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.LocalCafe
 import androidx.compose.material.icons.outlined.PrivacyTip
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
@@ -498,6 +499,32 @@ fun SettingsScreen(
                     DmsKeyValueRow(label = "Network permission", value = "NONE (100% OFFLINE)", valueColor = DmsEmerald)
                     DmsDivider()
                     DmsKeyValueRow(label = "Proprietary SDKs", value = "ZERO", valueColor = DmsEmerald)
+                    DmsDivider()
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "DMS is free, offline, and open source. If it is useful to you, optional support helps keep development going.",
+                        color = DmsTextSecondary,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    DmsSecondaryButton(
+                        text = "Buy Me a Coffee",
+                        icon = Icons.Outlined.LocalCafe,
+                        accentTextColor = DmsAmber,
+                        borderColor = DmsAmber.copy(alpha = 0.35f),
+                        onClick = {
+                            runCatching {
+                                context.startActivity(
+                                    Intent(
+                                        Intent.ACTION_VIEW,
+                                        Uri.parse("https://buymeacoffee.com/zhmurki")
+                                    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                )
+                            }
+                        },
+                        testTag = "settings_buy_me_coffee_button",
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
             }
         }
