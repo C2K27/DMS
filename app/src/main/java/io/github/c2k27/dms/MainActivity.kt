@@ -774,6 +774,10 @@ private fun DmsRootApp(
                                 onNewNote = { viewModel.openNewNoteEditor() },
                                 onSearchQueryChange = { viewModel.setVaultSearchQuery(it) },
                                 onCategoryFilterChange = { viewModel.setVaultCategoryFilter(it) },
+                                onFolderFilterChange = { viewModel.setVaultFolderFilter(it) },
+                                onUpdateItemMetadata = { item, label, folder, tags ->
+                                    viewModel.updateVaultItemMetadata(item, label, folder, tags)
+                                },
                                 onPreviewItem = { viewModel.openVaultItem(it) },
                                 onCloseViewer = { viewModel.closeSecureViewer() },
                                 onSaveNote = { existing, title, body -> viewModel.saveEncryptedNote(existing, title, body) },
@@ -836,7 +840,8 @@ private fun DmsRootApp(
                                 },
                                 onExecuteAuthorizedDeviceWipe = { token ->
                                     viewModel.triggerAuthorizedDeviceWipe(token)
-                                }
+                                },
+                                onRotateMasterKey = { viewModel.rotateVaultMasterKey() }
                             )
                         }
                     }

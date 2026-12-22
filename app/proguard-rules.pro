@@ -29,6 +29,7 @@
 -keep class io.github.c2k27.dms.core.monitor.DmsSignalReceiver { *; }
 -keep class io.github.c2k27.dms.core.monitor.DmsMonitoringService { *; }
 -keep class io.github.c2k27.dms.core.protection.DmsDeviceAdminReceiver { *; }
+-keep class io.github.c2k27.dms.core.protection.DmsLockdownTileService { *; }
 
 # SystemProperties is accessed via guarded reflection in DeviceSecurityAssessor
 -dontwarn android.os.SystemProperties

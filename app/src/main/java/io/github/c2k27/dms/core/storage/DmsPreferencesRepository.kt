@@ -37,6 +37,7 @@ class DmsPreferencesRepository(private val context: Context) {
         val FAILED_AUTH_COUNT = intPreferencesKey("failed_auth_count")
         val PIN_LOCKOUT_UNTIL = longPreferencesKey("pin_lockout_until")
         val MASTER_KEY_FINGERPRINT = stringPreferencesKey("master_key_fingerprint")
+        val MASTER_KEY_EPOCH = intPreferencesKey("master_key_epoch")
 
         val AIRPLANE_ENABLED = booleanPreferencesKey("airplane_enabled")
         val AIRPLANE_THRESHOLD_MIN = longPreferencesKey("airplane_threshold_min")
@@ -118,6 +119,7 @@ class DmsPreferencesRepository(private val context: Context) {
             failedAuthCount = prefs[Keys.FAILED_AUTH_COUNT] ?: 0,
             pinLockoutUntilMillis = prefs[Keys.PIN_LOCKOUT_UNTIL] ?: 0L,
             masterKeyFingerprint = prefs[Keys.MASTER_KEY_FINGERPRINT] ?: "",
+            masterKeyEpoch = (prefs[Keys.MASTER_KEY_EPOCH] ?: 1).coerceAtLeast(1),
             airplaneProtectionEnabled = prefs[Keys.AIRPLANE_ENABLED] ?: defaultConfig.airplaneProtectionEnabled,
             airplaneThresholdMinutes = prefs[Keys.AIRPLANE_THRESHOLD_MIN] ?: defaultConfig.airplaneThresholdMinutes,
             airplaneStartedAtMillis = prefs[Keys.AIRPLANE_STARTED_AT] ?: 0L,
@@ -177,6 +179,7 @@ class DmsPreferencesRepository(private val context: Context) {
             prefs[Keys.FAILED_AUTH_COUNT] = next.failedAuthCount
             prefs[Keys.PIN_LOCKOUT_UNTIL] = next.pinLockoutUntilMillis
             prefs[Keys.MASTER_KEY_FINGERPRINT] = next.masterKeyFingerprint
+            prefs[Keys.MASTER_KEY_EPOCH] = next.masterKeyEpoch.coerceAtLeast(1)
 
             prefs[Keys.AIRPLANE_ENABLED] = next.airplaneProtectionEnabled
             prefs[Keys.AIRPLANE_THRESHOLD_MIN] = next.airplaneThresholdMinutes

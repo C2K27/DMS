@@ -37,6 +37,8 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.LockOpen
@@ -114,6 +116,8 @@ fun VaultScreen(
     onNewNote: () -> Unit,
     onSearchQueryChange: (String) -> Unit,
     onCategoryFilterChange: (VaultCategoryFilter) -> Unit,
+    onFolderFilterChange: (String?) -> Unit,
+    onUpdateItemMetadata: (VaultItem, String, String, List<String>) -> Unit,
     onPreviewItem: (VaultItem) -> Unit,
     onCloseViewer: () -> Unit,
     onSaveNote: (VaultItem?, String, String) -> Unit,
@@ -166,17 +170,28 @@ fun VaultScreen(
     var pendingExportItem by remember { mutableStateOf<VaultItem?>(null) }
     var pendingCameraFile by remember { mutableStateOf<File?>(null) }
     var itemToErase by remember { mutableStateOf<VaultItem?>(null) }
+    var itemToEdit by remember { mutableStateOf<VaultItem?>(null) }
     var showEraseAllDialog by remember { mutableStateOf(false) }
 
-    val filteredItems by remember(state.vaultItems, state.vaultSearchQuery, state.vaultCategoryFilter) {
+    val filteredItems by remember(
+        state.vaultItems,
+        state.vaultSearchQuery,
+        state.vaultCategoryFilter,
+        state.vaultFolderFilter
+    ) {
         derivedStateOf {
             val q = state.vaultSearchQuery.trim().lowercase()
+            val folderFilter = state.vaultFolderFilter
             state.vaultItems.filter { item ->
                 val matchesCat = state.vaultCategoryFilter.matches(item.mimeType)
+                val matchesFolder = folderFilter == null ||
+                    item.folder.equals(folderFilter, ignoreCase = true)
                 val matchesQuery = q.isEmpty() ||
                     item.displayLabel.lowercase().contains(q) ||
-                    item.entity.opaqueAlias.lowercase().contains(q)
-                matchesCat && matchesQuery
+                    item.entity.opaqueAlias.lowercase().contains(q) ||
+                    item.folder.lowercase().contains(q) ||
+                    item.tags.any { it.lowercase().contains(q) }
+                matchesCat && matchesFolder && matchesQuery
             }
         }
     }
@@ -391,7 +406,7 @@ fun VaultScreen(
                         shape = RoundedCornerShape(12.dp),
                         placeholder = {
                             Text(
-                                text = "Search decrypted names or aliases in memory",
+                                text = "Search names, folders, tags, or aliases in memory",
                                 color = DmsTextMuted,
                                 style = MaterialTheme.typography.bodySmall
                             )
@@ -439,6 +454,38 @@ fun VaultScreen(
                                 onClick = { onCategoryFilterChange(category) },
                                 testTag = "vault_filter_${category.name.lowercase()}"
                             )
+                        }
+                    }
+
+                    if (state.availableVaultFolders.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            DmsChip(
+                                label = "ALL FOLDERS",
+                                selected = state.vaultFolderFilter == null,
+                                onClick = { onFolderFilterChange(null) },
+                                testTag = "vault_folder_chip_all"
+                            )
+                            state.availableVaultFolders.forEach { folder ->
+                                DmsChip(
+                                    label = folder,
+                                    selected = state.vaultFolderFilter.equals(folder, ignoreCase = true),
+                                    onClick = {
+                                        val next = if (state.vaultFolderFilter.equals(folder, ignoreCase = true)) {
+                                            null
+                                        } else {
+                                            folder
+                                        }
+                                        onFolderFilterChange(next)
+                                    },
+                                    testTag = "vault_folder_chip_${folder.lowercase().replace(" ", "_")}"
+                                )
+                            }
                         }
                     }
                 }
@@ -511,6 +558,7 @@ fun VaultScreen(
                             VaultItemRow(
                                 item = item,
                                 onPreview = { onPreviewItem(item) },
+                                onEditMetadata = { itemToEdit = item },
                                 onExport = {
                                     pendingExportItem = item
                                     exportDecryptedLauncher.launch(item.displayLabel)
@@ -630,6 +678,19 @@ fun VaultScreen(
                         fontWeight = FontWeight.Medium
                     )
                 }
+            }
+        )
+    }
+
+    // Encrypted Metadata Edit Dialog (Rename + Encrypted Folder + Tags)
+    itemToEdit?.let { target ->
+        EditVaultItemMetadataDialog(
+            item = target,
+            existingFolders = state.availableVaultFolders,
+            onDismiss = { itemToEdit = null },
+            onSave = { label, folder, tags ->
+                onUpdateItemMetadata(target, label, folder, tags)
+                itemToEdit = null
             }
         )
     }
@@ -817,6 +878,7 @@ private fun VaultAuthGate(
 private fun VaultItemRow(
     item: VaultItem,
     onPreview: () -> Unit,
+    onEditMetadata: () -> Unit,
     onExport: () -> Unit,
     onErase: () -> Unit
 ) {
@@ -866,13 +928,75 @@ private fun VaultItemRow(
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            Spacer(modifier = Modifier.width(8.dp))
-            StatusBadge(text = "SCRUBBED", tone = BadgeTone.EMERALD)
+            IconButton(
+                onClick = onEditMetadata,
+                modifier = Modifier.testTag("vault_item_edit_${item.entity.opaqueAlias}")
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Edit,
+                    contentDescription = "Edit label, folder, and tags",
+                    tint = DmsTextSecondary,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+
+        if (item.folder.isNotBlank() || item.tags.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (item.folder.isNotBlank()) {
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(DmsEmerald.copy(alpha = 0.12f))
+                            .border(0.75.dp, DmsEmerald.copy(alpha = 0.35f), RoundedCornerShape(6.dp))
+                            .padding(horizontal = 7.dp, vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Folder,
+                            contentDescription = "Folder",
+                            tint = DmsEmerald,
+                            modifier = Modifier.size(12.dp)
+                        )
+                        Text(
+                            text = item.folder,
+                            color = DmsEmerald,
+                            fontFamily = IbmPlexMonoFontFamily,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
+                item.tags.forEach { tag ->
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(DmsSurfaceRecessed)
+                            .border(0.75.dp, DmsHairline, RoundedCornerShape(6.dp))
+                            .padding(horizontal = 7.dp, vertical = 3.dp)
+                    ) {
+                        Text(
+                            text = "#$tag",
+                            color = DmsTextSecondary,
+                            fontFamily = IbmPlexMonoFontFamily,
+                            fontSize = 10.sp
+                        )
+                    }
+                }
+            }
         }
 
         Spacer(modifier = Modifier.height(6.dp))
         Text(
-            text = "SHA ${item.entity.sha256Hash.take(12)} · ${item.entity.encryptedFileName.take(16)}...",
+            text = "SHA ${item.entity.sha256Hash.take(12)} · ${if (item.entity.cryptoFormatVersion >= 2) "AAD-V2" else "V1"} · ${item.entity.encryptedFileName.take(16)}...",
             color = DmsTextMuted,
             fontFamily = IbmPlexMonoFontFamily,
             fontSize = 10.sp
@@ -912,4 +1036,118 @@ private fun VaultItemRow(
             )
         }
     }
+}
+
+@Composable
+private fun EditVaultItemMetadataDialog(
+    item: VaultItem,
+    existingFolders: List<String>,
+    onDismiss: () -> Unit,
+    onSave: (label: String, folder: String, tags: List<String>) -> Unit
+) {
+    var labelInput by remember(item.entity.id) { mutableStateOf(item.displayLabel) }
+    var folderInput by remember(item.entity.id) { mutableStateOf(item.folder) }
+    var tagsInput by remember(item.entity.id) { mutableStateOf(item.tags.joinToString(", ")) }
+
+    val quickFolders = remember(existingFolders) {
+        (listOf("Personal", "IDs", "Finance", "Work") + existingFolders)
+            .distinctBy { it.lowercase() }
+            .take(8)
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = DmsSurfaceElevated,
+        shape = RoundedCornerShape(16.dp),
+        title = {
+            Text(
+                text = "Edit Encrypted Metadata",
+                style = MaterialTheme.typography.titleLarge,
+                color = DmsTextPrimary
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    text = "Label, folder, and tags are sealed inside AES-256-GCM metadata and never stored as plaintext in SQLite.",
+                    color = DmsTextSecondary,
+                    style = MaterialTheme.typography.bodySmall
+                )
+                OutlinedTextField(
+                    value = labelInput,
+                    onValueChange = { if (it.length <= 120) labelInput = it },
+                    label = { Text("Display label", fontFamily = IbmPlexSansFontFamily) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(10.dp),
+                    colors = dmsTextFieldColors(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("vault_edit_label_input")
+                )
+                OutlinedTextField(
+                    value = folderInput,
+                    onValueChange = { if (it.length <= 40) folderInput = it },
+                    label = { Text("Encrypted folder (optional)", fontFamily = IbmPlexSansFontFamily) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(10.dp),
+                    colors = dmsTextFieldColors(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("vault_edit_folder_input")
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    quickFolders.forEach { preset ->
+                        DmsChip(
+                            label = preset,
+                            selected = folderInput.equals(preset, ignoreCase = true),
+                            onClick = {
+                                folderInput = if (folderInput.equals(preset, ignoreCase = true)) "" else preset
+                            },
+                            testTag = "vault_edit_folder_preset_${preset.lowercase()}"
+                        )
+                    }
+                }
+                OutlinedTextField(
+                    value = tagsInput,
+                    onValueChange = { if (it.length <= 160) tagsInput = it },
+                    label = { Text("Encrypted tags (comma-separated)", fontFamily = IbmPlexSansFontFamily) },
+                    placeholder = { Text("passport, backup, urgent", color = DmsTextMuted) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(10.dp),
+                    colors = dmsTextFieldColors(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("vault_edit_tags_input")
+                )
+            }
+        },
+        confirmButton = {
+            DmsPrimaryButton(
+                text = "Save Metadata",
+                enabled = labelInput.isNotBlank(),
+                onClick = {
+                    val parsedTags = tagsInput.split(",")
+                        .map { it.trim().removePrefix("#") }
+                        .filter { it.isNotBlank() }
+                    onSave(labelInput.trim(), folderInput.trim(), parsedTags)
+                },
+                testTag = "vault_edit_save_button"
+            )
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(
+                    text = "Cancel",
+                    color = DmsTextSecondary,
+                    fontFamily = IbmPlexSansFontFamily,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+        }
+    )
 }

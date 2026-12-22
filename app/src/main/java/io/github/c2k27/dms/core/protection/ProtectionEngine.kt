@@ -210,7 +210,10 @@ class ProtectionEngine(
         cancelSensitiveNotifications()
         executed.add("TEMP_AND_CLIPBOARD_PURGED")
 
-        // 5. Re-provision a fresh empty master key fingerprint for future vault use
+        // 5. Re-provision a fresh empty master key on the next epoch for future vault use
+        val previousEpoch = preferences.getPolicySnapshot().masterKeyEpoch
+        val nextEpoch = (previousEpoch + 1).coerceAtLeast(1)
+        cryptoEngine.setActiveMasterKeyEpoch(nextEpoch)
         cryptoEngine.ensureMasterKey()
         val newFingerprint = cryptoEngine.generateKeyFingerprint()
         preferences.updatePolicy { cfg ->
@@ -218,6 +221,7 @@ class ProtectionEngine(
                 isVaultLocked = true,
                 requireFreshAuth = true,
                 masterKeyFingerprint = newFingerprint,
+                masterKeyEpoch = nextEpoch,
                 currentRiskLevel = RiskLevel.HIGH,
                 lastAttentionReason = "Vault cryptographically erased ($reason)"
             )

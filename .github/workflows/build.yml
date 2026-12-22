@@ -22,6 +22,18 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Verify latest-release link hygiene and clean donation metadata
+        run: |
+          if grep -rnIE '/releases/(download|tag)/v[0-9]' README.md fastlane/; then
+            echo "::error::Stale versioned release URL detected. Use /releases/latest or /releases/latest/download/<asset> only."
+            exit 1
+          fi
+          if grep -rniE --exclude='build.yml' 'buyme[a]coffee|payp[a]l\.me' README.md fastlane/ app/src/ .github/ 2>/dev/null; then
+            echo "::error::Deprecated third-party donation URL detected. Use Monero only."
+            exit 1
+          fi
+          echo "Link hygiene and donation checks passed."
+
       - name: Set up JDK 21
         uses: actions/setup-java@v4
         with:

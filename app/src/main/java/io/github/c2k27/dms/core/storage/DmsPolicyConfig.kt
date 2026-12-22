@@ -99,6 +99,7 @@ data class DmsPolicyConfig(
     val failedAuthCount: Int = 0,
     val pinLockoutUntilMillis: Long = 0L,
     val masterKeyFingerprint: String = "",
+    val masterKeyEpoch: Int = 1,
 
     // Airplane Mode Protection (never triggers full-device wipe alone)
     val airplaneProtectionEnabled: Boolean = true,

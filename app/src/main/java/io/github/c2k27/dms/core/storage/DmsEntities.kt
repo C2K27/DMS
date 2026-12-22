@@ -23,17 +23,22 @@ data class VaultFileEntity(
     val metadataIvBase64: String,
     val sha256Hash: String,
     val sequenceOrder: Long,
-    val erased: Boolean = false
+    val erased: Boolean = false,
+    val cryptoFormatVersion: Int = 1
 )
 
 /**
  * Decrypted in-memory representation of a vault item (exists only while vault is unlocked).
+ * Folder and tags are stored inside [VaultFileEntity.encryptedMetadataBase64] so zero
+ * plaintext organization labels exist in SQLite when the vault is locked.
  */
 data class VaultItem(
     val entity: VaultFileEntity,
     val displayLabel: String,
     val mimeType: String,
-    val sanitizationCode: String
+    val sanitizationCode: String,
+    val folder: String = "",
+    val tags: List<String> = emptyList()
 )
 
 @Entity(tableName = "audit_events")

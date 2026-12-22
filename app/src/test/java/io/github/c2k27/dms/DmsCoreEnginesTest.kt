@@ -33,29 +33,48 @@ class DmsCoreEnginesTest {
     private val policyEngine = PolicyEngine()
 
     private class InMemoryTestKeyProvider : VaultKeyProvider {
-        private var masterKey: SecretKey? = null
+        private val masterKeysByEpoch = mutableMapOf<Int, SecretKey>()
+        private var activeEpoch: Int = 1
         private var auditKey: SecretKey? = null
 
         private fun generateKey(): SecretKey =
             KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
 
-        override fun getOrCreateVaultMasterKey(): SecretKey =
-            masterKey ?: generateKey().also { masterKey = it }
+        override fun getActiveMasterKeyEpoch(): Int = activeEpoch
 
-        override fun getVaultMasterKeyOrNull(): SecretKey? = masterKey
+        override fun setActiveMasterKeyEpoch(epoch: Int) {
+            activeEpoch = epoch.coerceAtLeast(1)
+        }
+
+        override fun getOrCreateVaultMasterKey(): SecretKey =
+            getOrCreateVaultMasterKeyForEpoch(activeEpoch)
+
+        override fun getVaultMasterKeyOrNull(): SecretKey? =
+            getVaultMasterKeyForEpochOrNull(activeEpoch)
+
+        override fun getOrCreateVaultMasterKeyForEpoch(epoch: Int): SecretKey =
+            masterKeysByEpoch.getOrPut(epoch.coerceAtLeast(1)) { generateKey() }
+
+        override fun getVaultMasterKeyForEpochOrNull(epoch: Int): SecretKey? =
+            masterKeysByEpoch[epoch.coerceAtLeast(1)]
+
+        override fun destroyVaultMasterKeyForEpoch(epoch: Int): Boolean {
+            masterKeysByEpoch.remove(epoch.coerceAtLeast(1))
+            return true
+        }
 
         override fun getOrCreateAuditKey(): SecretKey =
             auditKey ?: generateKey().also { auditKey = it }
 
-        override fun hasVaultMasterKey(): Boolean = masterKey != null
+        override fun hasVaultMasterKey(): Boolean = masterKeysByEpoch.containsKey(activeEpoch)
 
         override fun destroyVaultMasterKey(): Boolean {
-            masterKey = null
+            masterKeysByEpoch.clear()
             return true
         }
 
         override fun getKeyBackingType(): KeyBackingType =
-            if (masterKey != null) KeyBackingType.TEE else KeyBackingType.UNINITIALIZED
+            if (hasVaultMasterKey()) KeyBackingType.TEE else KeyBackingType.UNINITIALIZED
 
         override fun computeFingerprintHex(seed: ByteArray): String {
             val digest = MessageDigest.getInstance("SHA-256").digest(seed)
@@ -175,6 +194,142 @@ class DmsCoreEnginesTest {
             crypto.decryptAuditDetail(auditBlob.ciphertextBase64, auditBlob.ivBase64)
         )
         assertNotNull(crypto.generateKeyFingerprint())
+    }
+
+    @Test
+    fun vaultCryptoV2AadBindsItemIdAndBlocksCrossRecordSwap() {
+        val crypto = VaultCryptoEngine(InMemoryTestKeyProvider())
+        val tempFile = File.createTempFile("dms_aad_v2_", ".dmsenc")
+        try {
+            val itemId = "item-alpha-001"
+            val otherItemId = "item-beta-002"
+            val plaintext = "Strictly bound to item-alpha-001".toByteArray(Charsets.UTF_8)
+
+            val enc = crypto.encryptFileToVault(ByteArrayInputStream(plaintext), tempFile, itemId = itemId)
+            assertEquals(VaultCryptoEngine.FORMAT_V2_AAD, enc.cryptoFormatVersion)
+
+            // Valid decrypt with matching itemId succeeds
+            val out = ByteArrayOutputStream()
+            crypto.decryptVaultFile(
+                sourceFile = tempFile,
+                wrappedKeyBase64 = enc.wrappedKeyBase64,
+                keyIvBase64 = enc.keyIvBase64,
+                fileIvBase64 = enc.fileIvBase64,
+                outputStream = out,
+                itemId = itemId,
+                cryptoFormatVersion = enc.cryptoFormatVersion
+            )
+            assertArrayEquals(plaintext, out.toByteArray())
+
+            // Swapping itemId on wrapped DEK or file body must fail AEAD authentication
+            try {
+                crypto.decryptVaultFile(
+                    sourceFile = tempFile,
+                    wrappedKeyBase64 = enc.wrappedKeyBase64,
+                    keyIvBase64 = enc.keyIvBase64,
+                    fileIvBase64 = enc.fileIvBase64,
+                    outputStream = ByteArrayOutputStream(),
+                    itemId = otherItemId,
+                    cryptoFormatVersion = enc.cryptoFormatVersion
+                )
+                fail("Expected AAD mismatch failure when swapping item ID")
+            } catch (_: Exception) {
+                // Expected AEADBadTagException
+            }
+
+            // Metadata AAD rejects swapped item ID and downgrade to v1 no-AAD
+            val meta = crypto.encryptVaultMetadata("""{"label":"secret.txt","folder":"IDs"}""", itemId = itemId)
+            assertEquals(
+                """{"label":"secret.txt","folder":"IDs"}""",
+                crypto.decryptVaultMetadata(meta.ciphertextBase64, meta.ivBase64, itemId, VaultCryptoEngine.FORMAT_V2_AAD)
+            )
+            assertNull(
+                crypto.decryptVaultMetadata(meta.ciphertextBase64, meta.ivBase64, otherItemId, VaultCryptoEngine.FORMAT_V2_AAD)
+            )
+            assertNull(
+                crypto.decryptVaultMetadata(meta.ciphertextBase64, meta.ivBase64, itemId, VaultCryptoEngine.FORMAT_V1_LEGACY)
+            )
+        } finally {
+            tempFile.delete()
+        }
+    }
+
+    @Test
+    fun masterKeyEpochRotationRewrapsV1AndV2WithoutTouchingDiskBlobs() {
+        val keyProvider = InMemoryTestKeyProvider()
+        val crypto = VaultCryptoEngine(keyProvider)
+        val v1File = File.createTempFile("dms_rot_v1_", ".dmsenc")
+        val v2File = File.createTempFile("dms_rot_v2_", ".dmsenc")
+        try {
+            val v1Plain = "Legacy v1 payload before rotation".toByteArray(Charsets.UTF_8)
+            val v2Plain = "Modern v2 AAD payload before rotation".toByteArray(Charsets.UTF_8)
+
+            // Encrypt v1 legacy item (no AAD) and v2 AAD item under epoch 1
+            val v1Enc = crypto.encryptFileToVault(ByteArrayInputStream(v1Plain), v1File, itemId = null)
+            val v1Meta = crypto.encryptVaultMetadata("""{"label":"legacy.txt"}""", itemId = null)
+            val v2Enc = crypto.encryptFileToVault(ByteArrayInputStream(v2Plain), v2File, itemId = "id-v2")
+            val v2Meta = crypto.encryptVaultMetadata("""{"label":"modern.txt","folder":"Work"}""", itemId = "id-v2")
+
+            // Rotate epoch 1 -> epoch 2
+            crypto.prepareMasterKeyForEpoch(2)
+            val v1RotKey = crypto.rewrapDekBetweenEpochs(
+                v1Enc.wrappedKeyBase64, v1Enc.keyIvBase64, "id-v1", VaultCryptoEngine.FORMAT_V1_LEGACY, 1, 2
+            )
+            val v1RotMeta = crypto.reencryptMetadataBetweenEpochs(
+                v1Meta.ciphertextBase64, v1Meta.ivBase64, "id-v1", VaultCryptoEngine.FORMAT_V1_LEGACY, 1, 2
+            )
+            val v2RotKey = crypto.rewrapDekBetweenEpochs(
+                v2Enc.wrappedKeyBase64, v2Enc.keyIvBase64, "id-v2", VaultCryptoEngine.FORMAT_V2_AAD, 1, 2
+            )
+            val v2RotMeta = crypto.reencryptMetadataBetweenEpochs(
+                v2Meta.ciphertextBase64, v2Meta.ivBase64, "id-v2", VaultCryptoEngine.FORMAT_V2_AAD, 1, 2
+            )
+
+            assertEquals(VaultCryptoEngine.FORMAT_V3_ROTATED_V1_BODY, v1RotKey.nextCryptoFormatVersion)
+            assertEquals(VaultCryptoEngine.FORMAT_V2_AAD, v2RotKey.nextCryptoFormatVersion)
+
+            // Activate epoch 2 and destroy epoch 1
+            crypto.setActiveMasterKeyEpoch(2)
+            assertTrue(crypto.destroyMasterKeyForEpoch(1))
+            assertNull(keyProvider.getVaultMasterKeyForEpochOrNull(1))
+
+            // Both items decrypt cleanly under epoch 2 without rewriting disk blobs
+            val outV1 = ByteArrayOutputStream()
+            crypto.decryptVaultFile(
+                v1File, v1RotKey.wrappedKeyBase64, v1RotKey.keyIvBase64, v1Enc.fileIvBase64,
+                outV1, itemId = "id-v1", cryptoFormatVersion = v1RotKey.nextCryptoFormatVersion
+            )
+            assertArrayEquals(v1Plain, outV1.toByteArray())
+            assertEquals(
+                """{"label":"legacy.txt"}""",
+                crypto.decryptVaultMetadata(v1RotMeta.ciphertextBase64, v1RotMeta.ivBase64, "id-v1", v1RotKey.nextCryptoFormatVersion)
+            )
+
+            val outV2 = ByteArrayOutputStream()
+            crypto.decryptVaultFile(
+                v2File, v2RotKey.wrappedKeyBase64, v2RotKey.keyIvBase64, v2Enc.fileIvBase64,
+                outV2, itemId = "id-v2", cryptoFormatVersion = v2RotKey.nextCryptoFormatVersion
+            )
+            assertArrayEquals(v2Plain, outV2.toByteArray())
+            assertEquals(
+                """{"label":"modern.txt","folder":"Work"}""",
+                crypto.decryptVaultMetadata(v2RotMeta.ciphertextBase64, v2RotMeta.ivBase64, "id-v2", v2RotKey.nextCryptoFormatVersion)
+            )
+
+            // Old wrapped keys from epoch 1 can no longer be unwrapped under epoch 2
+            try {
+                crypto.decryptVaultFile(
+                    v2File, v2Enc.wrappedKeyBase64, v2Enc.keyIvBase64, v2Enc.fileIvBase64,
+                    ByteArrayOutputStream(), itemId = "id-v2", cryptoFormatVersion = VaultCryptoEngine.FORMAT_V2_AAD
+                )
+                fail("Expected old epoch 1 wrapped key to fail under epoch 2 master key")
+            } catch (_: Exception) {
+                // Expected
+            }
+        } finally {
+            v1File.delete()
+            v2File.delete()
+        }
     }
 
     @Test

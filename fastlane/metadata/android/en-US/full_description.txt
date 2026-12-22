@@ -15,4 +15,4 @@ Privacy & compliance:
 - Optional Device Admin / Device Owner controls are strictly separated from standard vault erasure.
 
 Voluntary support:
-DMS is free, open-source software with no ads, no paywalls, and no in-app donation prompts. Voluntary support (unlocks no features): https://www.paypal.me/SiginaXO
+DMS is free, open-source software with no ads, no paywalls, and no intrusive donation prompts. Optional Monero support is available inside Settings -> About DMS.

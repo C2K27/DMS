@@ -93,8 +93,9 @@ class DmsApplication : Application() {
         SecurityMonitorWorker.schedulePeriodic(this)
 
         appScope.launch {
-            cryptoEngine.ensureMasterKey()
             val cfg = preferences.getPolicySnapshot()
+            keyStoreManager.setActiveMasterKeyEpoch(cfg.masterKeyEpoch)
+            cryptoEngine.ensureMasterKey()
             if (cfg.masterKeyFingerprint.isBlank()) {
                 val fp = cryptoEngine.generateKeyFingerprint()
                 preferences.updatePolicy { it.copy(masterKeyFingerprint = fp) }

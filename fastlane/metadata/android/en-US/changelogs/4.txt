@@ -1,0 +1,7 @@
+DMS v1.3.0:
+- Upgraded .dmsvault offline backups to streaming binary DMSVAULT_V2 with 64 KiB chunked AES-256-GCM AEAD, HKDF-SHA-256 domain separation, authenticated headers and footers, and full legacy v1 verify/restore support.
+- Added v2 item-ID AEAD associated data (AAD) binding on wrapped per-file DEKs, encrypted file bodies, and encrypted vault metadata.
+- Added atomic AndroidKeyStore Master Key epoch rotation in Settings with pre-commit unwrap verification and legacy v1 key migration.
+- Added Vault item renaming plus encrypted folders and tags stored inside AES-256-GCM metadata with zero plaintext leakage to SQLite.
+- Added non-destructive Room database migration (v1 to v2) preserving existing vaults on upgrade.
+- Enabled R8 code and resource shrinking for smaller, faster release APKs.

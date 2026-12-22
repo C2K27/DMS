@@ -241,7 +241,7 @@ fun BackupRecoveryScreen(
 
                 DmsCard {
                     Text(
-                        text = "Creates a standalone AES-256-GCM encrypted .dmsvault archive (PBKDF2-HMAC-SHA256, 210,000 iterations) savable via SAF to local storage or external USB OTG flash drives.",
+                        text = "Creates a standalone streaming DMSVAULT_V2 archive (64 KiB chunked AES-256-GCM AEAD, PBKDF2-HMAC-SHA256 210,000 iterations + HKDF-SHA-256) savable via SAF to local storage or external USB OTG flash drives. Legacy v1 archives remain supported for verification and restore.",
                         color = DmsTextSecondary,
                         style = MaterialTheme.typography.bodySmall
                     )

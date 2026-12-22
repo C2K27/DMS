@@ -10,12 +10,22 @@ import io.github.c2k27.dms.core.crypto.VaultCryptoEngine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.io.OutputStream
 import java.security.SecureRandom
+
+data class MasterKeyRotationReport(
+    val previousEpoch: Int,
+    val newEpoch: Int,
+    val rotatedObjectCount: Int,
+    val newFingerprint: String,
+    val keyBackingLabel: String
+)
 
 class VaultRepository(
     private val context: Context,
@@ -28,15 +38,32 @@ class VaultRepository(
     suspend fun getActiveEntitiesOnce(): List<VaultFileEntity> = vaultFileDao.getActiveFilesOnce()
 
     fun decryptMetadata(entity: VaultFileEntity): VaultItem {
-        val raw = cryptoEngine.decryptVaultMetadata(entity.encryptedMetadataBase64, entity.metadataIvBase64)
+        val raw = cryptoEngine.decryptVaultMetadata(
+            ciphertextBase64 = entity.encryptedMetadataBase64,
+            ivBase64 = entity.metadataIvBase64,
+            itemId = entity.id,
+            cryptoFormatVersion = entity.cryptoFormatVersion
+        )
         return if (raw != null) {
             try {
                 val obj = JSONObject(raw)
+                val folder = obj.optString("folder", "").trim()
+                val tagsArray = obj.optJSONArray("tags")
+                val tags = buildList {
+                    if (tagsArray != null) {
+                        for (i in 0 until tagsArray.length()) {
+                            val tag = tagsArray.optString(i, "").trim()
+                            if (tag.isNotBlank()) add(tag)
+                        }
+                    }
+                }
                 VaultItem(
                     entity = entity,
                     displayLabel = obj.optString("label", entity.opaqueAlias),
                     mimeType = obj.optString("mimeType", "application/octet-stream"),
-                    sanitizationCode = obj.optString("scrub", "METADATA_STRIPPED")
+                    sanitizationCode = obj.optString("scrub", "METADATA_STRIPPED"),
+                    folder = folder,
+                    tags = tags
                 )
             } catch (_: Exception) {
                 VaultItem(entity, entity.opaqueAlias, "application/octet-stream", "METADATA_STRIPPED")
@@ -50,7 +77,7 @@ class VaultRepository(
      * Imports a copy of the SAF-selected file into the encrypted local vault:
      * 1. Strips EXIF/GPS/camera/author/timestamp metadata via MetadataSanitizer.
      * 2. Randomizes internal filename (`<randomHex>.dmsenc`) and opaque alias.
-     * 3. Encrypts both file payload (per-file DEK) and display label (vault master key).
+     * 3. Encrypts both file payload (per-file DEK) and metadata (vault master key) with v2 item-ID AAD.
      * 4. Logs only generic event codes with zero filenames, paths, or personal identifiers.
      * Does NOT delete the original file on device storage.
      */
@@ -72,18 +99,20 @@ class VaultRepository(
 
             val encrypted = try {
                 FileInputStream(sanitized.sanitizedTempFile).use { cleanStream ->
-                    cryptoEngine.encryptFileToVault(cleanStream, destFile)
+                    cryptoEngine.encryptFileToVault(cleanStream, destFile, itemId = id)
                 }
             } finally {
                 MetadataSanitizer.overwriteAndDelete(sanitized.sanitizedTempFile)
             }
 
-            val metaJson = JSONObject().apply {
-                put("label", displayName)
-                put("mimeType", mimeType)
-                put("scrub", sanitized.sanitizationCode)
-            }.toString()
-            val encryptedMeta = cryptoEngine.encryptVaultMetadata(metaJson)
+            val metaJson = encodeMetadataJson(
+                label = displayName,
+                mimeType = mimeType,
+                sanitizationCode = sanitized.sanitizationCode,
+                folder = "",
+                tags = emptyList()
+            )
+            val encryptedMeta = cryptoEngine.encryptVaultMetadata(metaJson, itemId = id)
             val nextSeq = vaultFileDao.getMaxSequenceOrder() + 1L
 
             val entity = VaultFileEntity(
@@ -98,16 +127,16 @@ class VaultRepository(
                 metadataIvBase64 = encryptedMeta.ivBase64,
                 sha256Hash = encrypted.sha256Hex,
                 sequenceOrder = nextSeq,
-                erased = false
+                erased = false,
+                cryptoFormatVersion = encrypted.cryptoFormatVersion
             )
             vaultFileDao.insert(entity)
 
-            // Zero-PII local audit log: generic event code + sanitization code only, no filename/path
             auditEngine.recordEvent(
                 eventCode = "VAULT_IMPORT",
                 riskLevel = RiskLevel.LOW,
                 actionTaken = "METASCRUB_AND_SEAL",
-                detail = "CODE=${sanitized.sanitizationCode} · ALGO=AES256_GCM"
+                detail = "CODE=${sanitized.sanitizationCode} · ALGO=AES256_GCM_V2"
             )
 
             Result.success(
@@ -127,7 +156,9 @@ class VaultRepository(
         originalName: String,
         mimeType: String,
         bytes: ByteArray,
-        sanitizationCode: String = "RESTORED_VERIFIED"
+        sanitizationCode: String = "RESTORED_VERIFIED",
+        folder: String = "",
+        tags: List<String> = emptyList()
     ): Result<VaultItem> = withContext(Dispatchers.IO) {
         try {
             val id = MetadataSanitizer.randomHex(16)
@@ -136,14 +167,18 @@ class VaultRepository(
             val vaultDir = File(context.filesDir, "dms_vault").apply { mkdirs() }
             val destFile = File(vaultDir, randomDiskName)
             val encrypted = bytes.inputStream().use { stream ->
-                cryptoEngine.encryptFileToVault(stream, destFile)
+                cryptoEngine.encryptFileToVault(stream, destFile, itemId = id)
             }
-            val metaJson = JSONObject().apply {
-                put("label", originalName)
-                put("mimeType", mimeType)
-                put("scrub", sanitizationCode)
-            }.toString()
-            val encryptedMeta = cryptoEngine.encryptVaultMetadata(metaJson)
+            val cleanFolder = sanitizeFolder(folder)
+            val cleanTags = sanitizeTags(tags)
+            val metaJson = encodeMetadataJson(
+                label = originalName,
+                mimeType = mimeType,
+                sanitizationCode = sanitizationCode,
+                folder = cleanFolder,
+                tags = cleanTags
+            )
+            val encryptedMeta = cryptoEngine.encryptVaultMetadata(metaJson, itemId = id)
             val nextSeq = vaultFileDao.getMaxSequenceOrder() + 1L
 
             val entity = VaultFileEntity(
@@ -158,14 +193,218 @@ class VaultRepository(
                 metadataIvBase64 = encryptedMeta.ivBase64,
                 sha256Hash = encrypted.sha256Hex,
                 sequenceOrder = nextSeq,
-                erased = false
+                erased = false,
+                cryptoFormatVersion = encrypted.cryptoFormatVersion
             )
             vaultFileDao.insert(entity)
-            Result.success(VaultItem(entity, originalName, mimeType, sanitizationCode))
+            Result.success(
+                VaultItem(
+                    entity = entity,
+                    displayLabel = originalName,
+                    mimeType = mimeType,
+                    sanitizationCode = sanitizationCode,
+                    folder = cleanFolder,
+                    tags = cleanTags
+                )
+            )
         } catch (e: Exception) {
             Result.failure(e)
         }
     }
+
+    /**
+     * Streams a decrypted temporary file directly into an encrypted `.dmsenc` vault object
+     * without buffering the entire file in RAM. Used by streaming DMSVAULT_V2 restore.
+     */
+    suspend fun importDecryptedFromTempFile(
+        originalName: String,
+        mimeType: String,
+        tempPlainFile: File,
+        sanitizationCode: String = "RESTORED_VERIFIED",
+        folder: String = "",
+        tags: List<String> = emptyList()
+    ): Result<VaultItem> = withContext(Dispatchers.IO) {
+        try {
+            val id = MetadataSanitizer.randomHex(16)
+            val randomDiskName = "${MetadataSanitizer.randomHex(16)}.dmsenc"
+            val opaqueAlias = "OBJ-${id.take(8).uppercase()}"
+            val vaultDir = File(context.filesDir, "dms_vault").apply { mkdirs() }
+            val destFile = File(vaultDir, randomDiskName)
+
+            val encrypted = FileInputStream(tempPlainFile).use { stream ->
+                cryptoEngine.encryptFileToVault(stream, destFile, itemId = id)
+            }
+            val cleanFolder = sanitizeFolder(folder)
+            val cleanTags = sanitizeTags(tags)
+            val metaJson = encodeMetadataJson(
+                label = originalName,
+                mimeType = mimeType,
+                sanitizationCode = sanitizationCode,
+                folder = cleanFolder,
+                tags = cleanTags
+            )
+            val encryptedMeta = cryptoEngine.encryptVaultMetadata(metaJson, itemId = id)
+            val nextSeq = vaultFileDao.getMaxSequenceOrder() + 1L
+
+            val entity = VaultFileEntity(
+                id = id,
+                opaqueAlias = opaqueAlias,
+                encryptedFileName = randomDiskName,
+                sizeBytes = encrypted.sizeBytes,
+                wrappedKeyBase64 = encrypted.wrappedKeyBase64,
+                keyIvBase64 = encrypted.keyIvBase64,
+                fileIvBase64 = encrypted.fileIvBase64,
+                encryptedMetadataBase64 = encryptedMeta.ciphertextBase64,
+                metadataIvBase64 = encryptedMeta.ivBase64,
+                sha256Hash = encrypted.sha256Hex,
+                sequenceOrder = nextSeq,
+                erased = false,
+                cryptoFormatVersion = encrypted.cryptoFormatVersion
+            )
+            vaultFileDao.insert(entity)
+            Result.success(
+                VaultItem(
+                    entity = entity,
+                    displayLabel = originalName,
+                    mimeType = mimeType,
+                    sanitizationCode = sanitizationCode,
+                    folder = cleanFolder,
+                    tags = cleanTags
+                )
+            )
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Updates an item's encrypted display label, folder, and tags without rewriting the
+     * encrypted file body on disk. Zero plaintext metadata is written to SQLite.
+     */
+    suspend fun updateItemMetadata(
+        existing: VaultItem,
+        newLabel: String,
+        newFolder: String,
+        newTags: List<String>
+    ): Result<VaultItem> = withContext(Dispatchers.IO) {
+        try {
+            val cleanLabel = newLabel.trim().ifBlank { existing.displayLabel }.take(120)
+            val cleanFolder = sanitizeFolder(newFolder)
+            val cleanTags = sanitizeTags(newTags)
+
+            val metaJson = encodeMetadataJson(
+                label = cleanLabel,
+                mimeType = existing.mimeType,
+                sanitizationCode = existing.sanitizationCode,
+                folder = cleanFolder,
+                tags = cleanTags
+            )
+            val aadItemId = if (existing.entity.cryptoFormatVersion >= VaultCryptoEngine.FORMAT_V2_AAD) {
+                existing.entity.id
+            } else {
+                null
+            }
+            val encryptedMeta = cryptoEngine.encryptVaultMetadata(metaJson, itemId = aadItemId)
+
+            val updatedEntity = existing.entity.copy(
+                encryptedMetadataBase64 = encryptedMeta.ciphertextBase64,
+                metadataIvBase64 = encryptedMeta.ivBase64
+            )
+            vaultFileDao.insert(updatedEntity)
+
+            auditEngine.recordEvent(
+                eventCode = "VAULT_METADATA_UPDATED",
+                riskLevel = RiskLevel.LOW,
+                actionTaken = "ENCRYPTED_META_RESEALED",
+                detail = "METADATA_RESEALED · ALGO=AES256_GCM"
+            )
+
+            Result.success(
+                existing.copy(
+                    entity = updatedEntity,
+                    displayLabel = cleanLabel,
+                    folder = cleanFolder,
+                    tags = cleanTags
+                )
+            )
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Atomically rotates the AndroidKeyStore master KEK from [currentEpoch] to `currentEpoch + 1`.
+     * Re-wraps all per-file DEKs and encrypted metadata records with v2 item-ID AAD without
+     * rewriting large encrypted file bodies on disk, verifies every re-wrap, commits Room in a
+     * single transaction, activates the new epoch, and destroys the retired master key.
+     */
+    suspend fun rotateMasterKey(currentEpoch: Int): Result<MasterKeyRotationReport> =
+        withContext(Dispatchers.IO) {
+            val safeCurrentEpoch = currentEpoch.coerceAtLeast(1)
+            val nextEpoch = safeCurrentEpoch + 1
+            try {
+                cryptoEngine.setActiveMasterKeyEpoch(safeCurrentEpoch)
+                cryptoEngine.prepareMasterKeyForEpoch(nextEpoch)
+
+                val entities = vaultFileDao.getActiveFilesOnce()
+                val rotatedEntities = entities.map { entity ->
+                    val rewrapped = cryptoEngine.rewrapDekBetweenEpochs(
+                        wrappedKeyBase64 = entity.wrappedKeyBase64,
+                        keyIvBase64 = entity.keyIvBase64,
+                        itemId = entity.id,
+                        currentCryptoFormatVersion = entity.cryptoFormatVersion,
+                        oldEpoch = safeCurrentEpoch,
+                        newEpoch = nextEpoch
+                    )
+                    val rotatedMeta = cryptoEngine.reencryptMetadataBetweenEpochs(
+                        ciphertextBase64 = entity.encryptedMetadataBase64,
+                        ivBase64 = entity.metadataIvBase64,
+                        itemId = entity.id,
+                        currentCryptoFormatVersion = entity.cryptoFormatVersion,
+                        oldEpoch = safeCurrentEpoch,
+                        newEpoch = nextEpoch
+                    )
+                    entity.copy(
+                        wrappedKeyBase64 = rewrapped.wrappedKeyBase64,
+                        keyIvBase64 = rewrapped.keyIvBase64,
+                        encryptedMetadataBase64 = rotatedMeta.ciphertextBase64,
+                        metadataIvBase64 = rotatedMeta.ivBase64,
+                        cryptoFormatVersion = rewrapped.nextCryptoFormatVersion
+                    )
+                }
+
+                if (rotatedEntities.isNotEmpty()) {
+                    vaultFileDao.upsertAll(rotatedEntities)
+                }
+
+                cryptoEngine.setActiveMasterKeyEpoch(nextEpoch)
+                cryptoEngine.destroyMasterKeyForEpoch(safeCurrentEpoch)
+
+                val newFingerprint = cryptoEngine.generateKeyFingerprint()
+                val backingLabel = cryptoEngine.getKeyBackingType().label
+
+                auditEngine.recordEvent(
+                    eventCode = "MASTER_KEY_ROTATED",
+                    riskLevel = RiskLevel.ELEVATED,
+                    actionTaken = "KEK_EPOCH_ADVANCED",
+                    detail = "EPOCH=v$safeCurrentEpoch->v$nextEpoch · OBJECTS=${rotatedEntities.size} · AAD=V2"
+                )
+
+                Result.success(
+                    MasterKeyRotationReport(
+                        previousEpoch = safeCurrentEpoch,
+                        newEpoch = nextEpoch,
+                        rotatedObjectCount = rotatedEntities.size,
+                        newFingerprint = newFingerprint,
+                        keyBackingLabel = backingLabel
+                    )
+                )
+            } catch (e: Exception) {
+                cryptoEngine.destroyMasterKeyForEpoch(nextEpoch)
+                cryptoEngine.setActiveMasterKeyEpoch(safeCurrentEpoch)
+                Result.failure(e)
+            }
+        }
 
     /**
      * Allocates a private app-cache capture target for Android's TakePicture contract so captured
@@ -184,7 +423,8 @@ class VaultRepository(
 
     /**
      * Strips EXIF/GPS metadata from the private camera capture file, seals it into the encrypted
-     * vault as a randomized `.dmsenc` object, and unconditionally overwrites + deletes the temp file.
+     * vault as a randomized `.dmsenc` object with v2 AAD, and unconditionally overwrites + deletes
+     * the temp file.
      */
     suspend fun importPrivateCameraCapture(tempFile: File): Result<VaultItem> =
         withContext(Dispatchers.IO) {
@@ -205,18 +445,20 @@ class VaultRepository(
 
                 val encrypted = try {
                     FileInputStream(sanitized.sanitizedTempFile).use { cleanStream ->
-                        cryptoEngine.encryptFileToVault(cleanStream, destFile)
+                        cryptoEngine.encryptFileToVault(cleanStream, destFile, itemId = id)
                     }
                 } finally {
                     MetadataSanitizer.overwriteAndDelete(sanitized.sanitizedTempFile)
                 }
 
-                val metaJson = JSONObject().apply {
-                    put("label", displayName)
-                    put("mimeType", "image/jpeg")
-                    put("scrub", "CAMERA_EXIF_STRIPPED")
-                }.toString()
-                val encryptedMeta = cryptoEngine.encryptVaultMetadata(metaJson)
+                val metaJson = encodeMetadataJson(
+                    label = displayName,
+                    mimeType = "image/jpeg",
+                    sanitizationCode = "CAMERA_EXIF_STRIPPED",
+                    folder = "",
+                    tags = emptyList()
+                )
+                val encryptedMeta = cryptoEngine.encryptVaultMetadata(metaJson, itemId = id)
                 val nextSeq = vaultFileDao.getMaxSequenceOrder() + 1L
 
                 val entity = VaultFileEntity(
@@ -231,7 +473,8 @@ class VaultRepository(
                     metadataIvBase64 = encryptedMeta.ivBase64,
                     sha256Hash = encrypted.sha256Hex,
                     sequenceOrder = nextSeq,
-                    erased = false
+                    erased = false,
+                    cryptoFormatVersion = encrypted.cryptoFormatVersion
                 )
                 vaultFileDao.insert(entity)
 
@@ -239,7 +482,7 @@ class VaultRepository(
                     eventCode = "VAULT_CAMERA_SEALED",
                     riskLevel = RiskLevel.LOW,
                     actionTaken = "ZERO_GALLERY_SEAL",
-                    detail = "CODE=CAMERA_EXIF_STRIPPED · ALGO=AES256_GCM"
+                    detail = "CODE=CAMERA_EXIF_STRIPPED · ALGO=AES256_GCM_V2"
                 )
                 Result.success(VaultItem(entity, displayName, "image/jpeg", "CAMERA_EXIF_STRIPPED"))
             } catch (e: Exception) {
@@ -275,7 +518,7 @@ class VaultRepository(
                         eventCode = "VAULT_NOTE_SAVED",
                         riskLevel = RiskLevel.LOW,
                         actionTaken = "NOTE_SEALED",
-                        detail = "NATIVE_TEXT_SEALED · ALGO=AES256_GCM"
+                        detail = "NATIVE_TEXT_SEALED · ALGO=AES256_GCM_V2"
                     )
                 }
                 res
@@ -285,8 +528,9 @@ class VaultRepository(
         }
 
     /**
-     * Atomically updates an existing encrypted note by sealing a new randomized `.dmsenc` file,
-     * replacing the Room record, and overwriting + deleting the superseded ciphertext blob.
+     * Atomically updates an existing encrypted note by sealing a new randomized `.dmsenc` file
+     * with v2 item-ID AAD, preserving folder & tags, replacing the Room record, and overwriting
+     * plus deleting the superseded ciphertext blob.
      */
     suspend fun updateEncryptedNote(
         existing: VaultItem,
@@ -301,14 +545,16 @@ class VaultRepository(
             val destFile = File(vaultDir, newDiskName)
 
             val encrypted = bytes.inputStream().use { stream ->
-                cryptoEngine.encryptFileToVault(stream, destFile)
+                cryptoEngine.encryptFileToVault(stream, destFile, itemId = existing.entity.id)
             }
-            val metaJson = JSONObject().apply {
-                put("label", cleanTitle)
-                put("mimeType", existing.mimeType.ifBlank { "text/plain" })
-                put("scrub", "NATIVE_NOTE_SEALED")
-            }.toString()
-            val encryptedMeta = cryptoEngine.encryptVaultMetadata(metaJson)
+            val metaJson = encodeMetadataJson(
+                label = cleanTitle,
+                mimeType = existing.mimeType.ifBlank { "text/plain" },
+                sanitizationCode = "NATIVE_NOTE_SEALED",
+                folder = existing.folder,
+                tags = existing.tags
+            )
+            val encryptedMeta = cryptoEngine.encryptVaultMetadata(metaJson, itemId = existing.entity.id)
 
             val updatedEntity = existing.entity.copy(
                 encryptedFileName = newDiskName,
@@ -318,11 +564,11 @@ class VaultRepository(
                 fileIvBase64 = encrypted.fileIvBase64,
                 encryptedMetadataBase64 = encryptedMeta.ciphertextBase64,
                 metadataIvBase64 = encryptedMeta.ivBase64,
-                sha256Hash = encrypted.sha256Hex
+                sha256Hash = encrypted.sha256Hex,
+                cryptoFormatVersion = encrypted.cryptoFormatVersion
             )
             vaultFileDao.insert(updatedEntity)
 
-            // Overwrite and remove the old ciphertext blob
             val oldFile = resolveVaultFile(existing.entity)
             if (oldFile.exists() && oldFile.name != newDiskName) {
                 MetadataSanitizer.overwriteAndDelete(oldFile)
@@ -332,9 +578,15 @@ class VaultRepository(
                 eventCode = "VAULT_NOTE_UPDATED",
                 riskLevel = RiskLevel.LOW,
                 actionTaken = "NOTE_RESEALED",
-                detail = "NATIVE_TEXT_RESEALED · ALGO=AES256_GCM"
+                detail = "NATIVE_TEXT_RESEALED · ALGO=AES256_GCM_V2"
             )
-            Result.success(VaultItem(updatedEntity, cleanTitle, existing.mimeType, "NATIVE_NOTE_SEALED"))
+            Result.success(
+                existing.copy(
+                    entity = updatedEntity,
+                    displayLabel = cleanTitle,
+                    sanitizationCode = "NATIVE_NOTE_SEALED"
+                )
+            )
         } catch (e: Exception) {
             Result.failure(e)
         } finally {
@@ -342,15 +594,22 @@ class VaultRepository(
         }
     }
 
+    suspend fun decryptToStream(entity: VaultFileEntity, outputStream: OutputStream) =
+        withContext(Dispatchers.IO) {
+            cryptoEngine.decryptVaultFile(
+                sourceFile = resolveVaultFile(entity),
+                wrappedKeyBase64 = entity.wrappedKeyBase64,
+                keyIvBase64 = entity.keyIvBase64,
+                fileIvBase64 = entity.fileIvBase64,
+                outputStream = outputStream,
+                itemId = entity.id,
+                cryptoFormatVersion = entity.cryptoFormatVersion
+            )
+        }
+
     suspend fun decryptToBytes(entity: VaultFileEntity): ByteArray = withContext(Dispatchers.IO) {
         val out = ByteArrayOutputStream()
-        cryptoEngine.decryptVaultFile(
-            sourceFile = resolveVaultFile(entity),
-            wrappedKeyBase64 = entity.wrappedKeyBase64,
-            keyIvBase64 = entity.keyIvBase64,
-            fileIvBase64 = entity.fileIvBase64,
-            outputStream = out
-        )
+        decryptToStream(entity, out)
         out.toByteArray()
     }
 
@@ -361,13 +620,7 @@ class VaultRepository(
             val tempName = if (ext.isNotBlank()) "${MetadataSanitizer.randomHex(8)}.$ext" else MetadataSanitizer.randomHex(8)
             val tempFile = File(tempDir, tempName)
             FileOutputStream(tempFile).use { fos ->
-                cryptoEngine.decryptVaultFile(
-                    sourceFile = resolveVaultFile(item.entity),
-                    wrappedKeyBase64 = item.entity.wrappedKeyBase64,
-                    keyIvBase64 = item.entity.keyIvBase64,
-                    fileIvBase64 = item.entity.fileIvBase64,
-                    outputStream = fos
-                )
+                decryptToStream(item.entity, fos)
             }
             val uri = FileProvider.getUriForFile(
                 context,
@@ -392,13 +645,7 @@ class VaultRepository(
                 val out = context.contentResolver.openOutputStream(destinationUri)
                     ?: return@withContext Result.failure(IllegalStateException("Unable to open export target."))
                 out.use { stream ->
-                    cryptoEngine.decryptVaultFile(
-                        sourceFile = resolveVaultFile(item.entity),
-                        wrappedKeyBase64 = item.entity.wrappedKeyBase64,
-                        keyIvBase64 = item.entity.keyIvBase64,
-                        fileIvBase64 = item.entity.fileIvBase64,
-                        outputStream = stream
-                    )
+                    decryptToStream(item.entity, stream)
                 }
                 auditEngine.recordEvent(
                     eventCode = "VAULT_EXPORT_DECRYPT",
@@ -441,6 +688,36 @@ class VaultRepository(
                 Result.failure(e)
             }
         }
+
+    private fun encodeMetadataJson(
+        label: String,
+        mimeType: String,
+        sanitizationCode: String,
+        folder: String,
+        tags: List<String>
+    ): String {
+        return JSONObject().apply {
+            put("label", label)
+            put("mimeType", mimeType)
+            put("scrub", sanitizationCode)
+            if (folder.isNotBlank()) {
+                put("folder", folder)
+            }
+            if (tags.isNotEmpty()) {
+                put("tags", JSONArray(tags))
+            }
+            put("v", VaultCryptoEngine.FORMAT_V2_AAD)
+        }.toString()
+    }
+
+    private fun sanitizeFolder(raw: String): String =
+        raw.trim().replace(Regex("\\s+"), " ").take(40)
+
+    private fun sanitizeTags(raw: List<String>): List<String> =
+        raw.map { it.trim().removePrefix("#").replace(Regex("\\s+"), "-").take(24) }
+            .filter { it.isNotBlank() }
+            .distinctBy { it.lowercase() }
+            .take(8)
 
     private fun resolveVaultFile(entity: VaultFileEntity): File {
         val vaultDir = File(context.filesDir, "dms_vault")

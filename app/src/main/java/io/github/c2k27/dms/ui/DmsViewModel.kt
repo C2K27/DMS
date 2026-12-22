@@ -73,10 +73,13 @@ data class DmsUiState(
     val activeViewer: ActiveVaultViewer = ActiveVaultViewer.Closed,
     val vaultSearchQuery: String = "",
     val vaultCategoryFilter: VaultCategoryFilter = VaultCategoryFilter.ALL,
+    val vaultFolderFilter: String? = null,
     val pendingSharedItems: List<PendingShareItem> = emptyList(),
     val connectedHardwareDevices: List<ConnectedHardwareDevice> = emptyList(),
     val isBusy: Boolean = false
 ) {
+    val availableVaultFolders: List<String>
+        get() = vaultItems.map { it.folder }.filter { it.isNotBlank() }.distinct().sorted()
     val pinLockoutRemainingMs: Long
         get() = PinLockoutPolicy.remainingLockoutMs(policy.pinLockoutUntilMillis, nowMillis)
 
@@ -119,6 +122,7 @@ class DmsViewModel(application: Application) : AndroidViewModel(application) {
     private val activeViewerFlow = MutableStateFlow<ActiveVaultViewer>(ActiveVaultViewer.Closed)
     private val vaultSearchQueryFlow = MutableStateFlow("")
     private val vaultCategoryFilterFlow = MutableStateFlow(VaultCategoryFilter.ALL)
+    private val vaultFolderFilterFlow = MutableStateFlow<String?>(null)
     private val pendingSharedItemsFlow = MutableStateFlow<List<PendingShareItem>>(emptyList())
     private val connectedHardwareFlow = MutableStateFlow<List<ConnectedHardwareDevice>>(emptyList())
 
@@ -136,10 +140,10 @@ class DmsViewModel(application: Application) : AndroidViewModel(application) {
         decoySessionFlow,
         activeViewerFlow,
         vaultSearchQueryFlow,
-        vaultCategoryFilterFlow,
+        combine(vaultCategoryFilterFlow, vaultFolderFilterFlow) { cat, folder -> cat to folder },
         pendingSharedItemsFlow
-    ) { decoy, viewer, query, category, pendingShares ->
-        VaultUiSnapshot(decoy, viewer, query, category, pendingShares)
+    ) { decoy, viewer, query, (category, folder), pendingShares ->
+        VaultUiSnapshot(decoy, viewer, query, category, folder, pendingShares)
     }
 
     private val transientFlow = combine(
@@ -192,6 +196,7 @@ class DmsViewModel(application: Application) : AndroidViewModel(application) {
             activeViewer = tr.vaultUi.activeViewer,
             vaultSearchQuery = tr.vaultUi.searchQuery,
             vaultCategoryFilter = tr.vaultUi.categoryFilter,
+            vaultFolderFilter = tr.vaultUi.folderFilter,
             pendingSharedItems = tr.vaultUi.pendingSharedItems,
             connectedHardwareDevices = tr.connectedHardware,
             isBusy = tr.isBusy
@@ -232,8 +237,9 @@ class DmsViewModel(application: Application) : AndroidViewModel(application) {
 
     fun refreshSecurityAssessment() {
         viewModelScope.launch {
-            securityChecksFlow.value = app.securityAssessor.runAssessment()
             val policy = app.preferences.getPolicySnapshot()
+            app.cryptoEngine.setActiveMasterKeyEpoch(policy.masterKeyEpoch)
+            securityChecksFlow.value = app.securityAssessor.runAssessment()
             connectedHardwareFlow.value = UsbHidGuard.scanConnectedHardware(app, policy.trustedUsbDeviceIds)
         }
     }
@@ -538,6 +544,7 @@ class DmsViewModel(application: Application) : AndroidViewModel(application) {
 
     fun lockVaultNow(reason: String = "MANUAL_LOCK") {
         closeSecureViewer()
+        vaultFolderFilterFlow.value = null
         val wasDecoy = decoySessionFlow.value
         decoySessionFlow.value = false
         if (wasDecoy) {
@@ -636,6 +643,70 @@ class DmsViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setVaultCategoryFilter(category: VaultCategoryFilter) {
         vaultCategoryFilterFlow.value = category
+    }
+
+    fun setVaultFolderFilter(folder: String?) {
+        vaultFolderFilterFlow.value = folder?.takeIf { it.isNotBlank() }
+    }
+
+    fun updateVaultItemMetadata(
+        item: VaultItem,
+        newLabel: String,
+        newFolder: String,
+        newTags: List<String>
+    ) {
+        if (decoySessionFlow.value) {
+            statusMessageFlow.value = "Session is read-only."
+            return
+        }
+        viewModelScope.launch {
+            busyFlow.value = true
+            val result = app.vaultRepository.updateItemMetadata(
+                existing = item,
+                newLabel = newLabel,
+                newFolder = newFolder,
+                newTags = newTags
+            )
+            busyFlow.value = false
+            result.fold(
+                onSuccess = { updated ->
+                    recordUserActivity()
+                    statusMessageFlow.value = "Encrypted metadata updated: ${updated.displayLabel}"
+                },
+                onFailure = { err ->
+                    statusMessageFlow.value = "Metadata update failed: ${err.message}"
+                }
+            )
+        }
+    }
+
+    fun rotateVaultMasterKey() {
+        if (decoySessionFlow.value || !app.cryptoEngine.isSessionActive()) {
+            statusMessageFlow.value = "Unlock the Vault tab before rotating the Master Key."
+            return
+        }
+        viewModelScope.launch {
+            busyFlow.value = true
+            val cfg = app.preferences.getPolicySnapshot()
+            val result = app.vaultRepository.rotateMasterKey(cfg.masterKeyEpoch)
+            result.fold(
+                onSuccess = { report ->
+                    app.preferences.updatePolicy { policy ->
+                        policy.copy(
+                            masterKeyEpoch = report.newEpoch,
+                            masterKeyFingerprint = report.newFingerprint
+                        )
+                    }
+                    refreshSecurityAssessment()
+                    busyFlow.value = false
+                    statusMessageFlow.value = "Master key rotated to epoch v${report.newEpoch} (${report.rotatedObjectCount} object(s) re-wrapped with v2 AAD)."
+                },
+                onFailure = { err ->
+                    busyFlow.value = false
+                    statusMessageFlow.value = "Master key rotation failed (previous key preserved): ${err.message}"
+                }
+            )
+        }
     }
 
     fun openNewNoteEditor() {
@@ -1023,6 +1094,7 @@ class DmsViewModel(application: Application) : AndroidViewModel(application) {
         val activeViewer: ActiveVaultViewer,
         val searchQuery: String,
         val categoryFilter: VaultCategoryFilter,
+        val folderFilter: String?,
         val pendingSharedItems: List<PendingShareItem>
     )
 

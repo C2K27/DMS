@@ -19,8 +19,13 @@ enum class KeyBackingType(val label: String) {
 }
 
 interface VaultKeyProvider {
+    fun getActiveMasterKeyEpoch(): Int
+    fun setActiveMasterKeyEpoch(epoch: Int)
     fun getOrCreateVaultMasterKey(): SecretKey
     fun getVaultMasterKeyOrNull(): SecretKey?
+    fun getOrCreateVaultMasterKeyForEpoch(epoch: Int): SecretKey
+    fun getVaultMasterKeyForEpochOrNull(epoch: Int): SecretKey?
+    fun destroyVaultMasterKeyForEpoch(epoch: Int): Boolean
     fun getOrCreateAuditKey(): SecretKey
     fun hasVaultMasterKey(): Boolean
     fun destroyVaultMasterKey(): Boolean
@@ -32,21 +37,61 @@ class KeyStoreManager : VaultKeyProvider {
 
     companion object {
         private const val ANDROID_KEYSTORE = "AndroidKeyStore"
-        const val VAULT_MASTER_KEY_ALIAS = "dms_vault_master_key_v1"
+        const val VAULT_MASTER_KEY_PREFIX = "dms_vault_master_key_v"
+        const val VAULT_MASTER_KEY_ALIAS = "${VAULT_MASTER_KEY_PREFIX}1"
         const val AUDIT_LOG_KEY_ALIAS = "dms_audit_log_key_v1"
+
+        fun aliasForEpoch(epoch: Int): String = "$VAULT_MASTER_KEY_PREFIX${epoch.coerceAtLeast(1)}"
     }
 
     private val keyStore: KeyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply {
         load(null)
     }
 
+    @Volatile
+    private var activeMasterKeyEpoch: Int = 1
+
     @Synchronized
-    override fun getOrCreateVaultMasterKey(): SecretKey {
-        return getKey(VAULT_MASTER_KEY_ALIAS) ?: generateAes256GcmKey(VAULT_MASTER_KEY_ALIAS)
+    override fun getActiveMasterKeyEpoch(): Int = activeMasterKeyEpoch
+
+    @Synchronized
+    override fun setActiveMasterKeyEpoch(epoch: Int) {
+        activeMasterKeyEpoch = epoch.coerceAtLeast(1)
     }
 
     @Synchronized
-    override fun getVaultMasterKeyOrNull(): SecretKey? = getKey(VAULT_MASTER_KEY_ALIAS)
+    override fun getOrCreateVaultMasterKey(): SecretKey {
+        return getOrCreateVaultMasterKeyForEpoch(activeMasterKeyEpoch)
+    }
+
+    @Synchronized
+    override fun getVaultMasterKeyOrNull(): SecretKey? {
+        return getVaultMasterKeyForEpochOrNull(activeMasterKeyEpoch)
+    }
+
+    @Synchronized
+    override fun getOrCreateVaultMasterKeyForEpoch(epoch: Int): SecretKey {
+        val alias = aliasForEpoch(epoch)
+        return getKey(alias) ?: generateAes256GcmKey(alias)
+    }
+
+    @Synchronized
+    override fun getVaultMasterKeyForEpochOrNull(epoch: Int): SecretKey? {
+        return getKey(aliasForEpoch(epoch))
+    }
+
+    @Synchronized
+    override fun destroyVaultMasterKeyForEpoch(epoch: Int): Boolean {
+        val alias = aliasForEpoch(epoch)
+        return try {
+            if (keyStore.containsAlias(alias)) {
+                keyStore.deleteEntry(alias)
+            }
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
 
     @Synchronized
     override fun getOrCreateAuditKey(): SecretKey {
@@ -55,22 +100,38 @@ class KeyStoreManager : VaultKeyProvider {
 
     @Synchronized
     override fun hasVaultMasterKey(): Boolean {
+        val alias = aliasForEpoch(activeMasterKeyEpoch)
         return try {
-            keyStore.containsAlias(VAULT_MASTER_KEY_ALIAS)
+            keyStore.containsAlias(alias)
         } catch (_: Exception) {
             false
         }
     }
 
     /**
-     * Cryptographic erasure primitive: destroys the AndroidKeyStore master key so all
-     * wrapped per-file DEKs become permanently unrecoverable.
+     * Cryptographic erasure primitive: destroys the active AndroidKeyStore master key and
+     * sweeps any residual epoch-versioned master keys so all wrapped per-file DEKs become
+     * permanently unrecoverable.
      */
     @Synchronized
     override fun destroyVaultMasterKey(): Boolean {
         return try {
-            if (keyStore.containsAlias(VAULT_MASTER_KEY_ALIAS)) {
-                keyStore.deleteEntry(VAULT_MASTER_KEY_ALIAS)
+            val aliasesToDelete = mutableListOf<String>()
+            val enumeration = keyStore.aliases()
+            while (enumeration.hasMoreElements()) {
+                val alias = enumeration.nextElement()
+                if (alias.startsWith(VAULT_MASTER_KEY_PREFIX)) {
+                    aliasesToDelete.add(alias)
+                }
+            }
+            val activeAlias = aliasForEpoch(activeMasterKeyEpoch)
+            if (!aliasesToDelete.contains(activeAlias) && keyStore.containsAlias(activeAlias)) {
+                aliasesToDelete.add(activeAlias)
+            }
+            aliasesToDelete.forEach { alias ->
+                if (keyStore.containsAlias(alias)) {
+                    keyStore.deleteEntry(alias)
+                }
             }
             true
         } catch (_: Exception) {
@@ -80,7 +141,7 @@ class KeyStoreManager : VaultKeyProvider {
 
     @Synchronized
     override fun getKeyBackingType(): KeyBackingType {
-        val key = getKey(VAULT_MASTER_KEY_ALIAS) ?: return KeyBackingType.UNINITIALIZED
+        val key = getKey(aliasForEpoch(activeMasterKeyEpoch)) ?: return KeyBackingType.UNINITIALIZED
         return try {
             val factory = SecretKeyFactory.getInstance(key.algorithm, ANDROID_KEYSTORE)
             val keyInfo = factory.getKeySpec(key, KeyInfo::class.java) as KeyInfo

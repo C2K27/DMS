@@ -23,6 +23,9 @@ interface VaultFileDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(file: VaultFileEntity)
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(files: List<VaultFileEntity>)
+
     @Query("DELETE FROM vault_files WHERE id = :id")
     suspend fun deleteById(id: String)
 

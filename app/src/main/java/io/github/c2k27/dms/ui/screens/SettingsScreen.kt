@@ -1,9 +1,21 @@
 package io.github.c2k27.dms.ui.screens
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -17,17 +29,23 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.DeleteForever
+import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Pin
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.LocalCafe
 import androidx.compose.material.icons.outlined.PrivacyTip
+import androidx.compose.material.icons.outlined.QrCode2
+import androidx.compose.material.icons.outlined.SyncLock
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -36,19 +54,26 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.github.c2k27.dms.BuildConfig
+import io.github.c2k27.dms.R
 import io.github.c2k27.dms.core.storage.DmsPolicyConfig
 import io.github.c2k27.dms.core.storage.DuressActionMode
 import io.github.c2k27.dms.ui.DmsUiState
@@ -65,15 +90,21 @@ import io.github.c2k27.dms.ui.components.SectionHeader
 import io.github.c2k27.dms.ui.components.StatusBadge
 import io.github.c2k27.dms.ui.components.dmsTextFieldColors
 import io.github.c2k27.dms.ui.theme.DmsAmber
+import io.github.c2k27.dms.ui.theme.DmsBorderSubtle
 import io.github.c2k27.dms.ui.theme.DmsCrimson
 import io.github.c2k27.dms.ui.theme.DmsEmerald
 import io.github.c2k27.dms.ui.theme.DmsHairline
 import io.github.c2k27.dms.ui.theme.DmsSurfaceElevated
+import io.github.c2k27.dms.ui.theme.DmsSurfaceRecessed
 import io.github.c2k27.dms.ui.theme.DmsTextMuted
 import io.github.c2k27.dms.ui.theme.DmsTextPrimary
 import io.github.c2k27.dms.ui.theme.DmsTextSecondary
 import io.github.c2k27.dms.ui.theme.IbmPlexMonoFontFamily
 import io.github.c2k27.dms.ui.theme.IbmPlexSansFontFamily
+import kotlinx.coroutines.delay
+
+private const val MONERO_DONATION_ADDRESS =
+    "84mcKLoCHRAjUugKx7Ru5vQFkU671xZYac8qczU6BLtH4HRsp6JgcE5Zri1YEDgyRo2B2ex739BupUsG5jgdbyVdJt8eCVd"
 
 @Composable
 fun SettingsScreen(
@@ -85,12 +116,14 @@ fun SettingsScreen(
     onRemoveDuressPin: () -> Unit,
     onRequestDeviceAdmin: () -> Unit,
     onExecuteAuthorizedDeviceWipe: (String) -> Unit,
+    onRotateMasterKey: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     var showChangePinDialog by remember { mutableStateOf(false) }
     var newPin by remember { mutableStateOf("") }
     var confirmPin by remember { mutableStateOf("") }
+    var showRotateKeyDialog by remember { mutableStateOf(false) }
     var showDuressPinDialog by remember { mutableStateOf(false) }
     var duressPinInput by remember { mutableStateOf("") }
     var duressPinConfirm by remember { mutableStateOf("") }
@@ -98,6 +131,15 @@ fun SettingsScreen(
     var silentEraseConfirmText by remember { mutableStateOf("") }
     var showWipeDialog by remember { mutableStateOf(false) }
     var wipeConfirmToken by remember { mutableStateOf("") }
+    var showMoneroSupport by remember { mutableStateOf(false) }
+    var moneroAddressCopied by remember { mutableStateOf(false) }
+
+    LaunchedEffect(moneroAddressCopied) {
+        if (moneroAddressCopied) {
+            delay(2500L)
+            moneroAddressCopied = false
+        }
+    }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -175,6 +217,79 @@ fun SettingsScreen(
                             showChangePinDialog = true
                         },
                         testTag = "settings_change_pin_button",
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+        }
+
+        // 1B. Master Key Lifecycle & Atomic KEK Rotation
+        item(key = "master_key_rotation_card") {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Filled.Key, contentDescription = null, tint = DmsEmerald, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Master Key Lifecycle",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = DmsTextPrimary
+                        )
+                    }
+                    StatusBadge(
+                        text = "EPOCH v${state.policy.masterKeyEpoch}",
+                        tone = BadgeTone.EMERALD
+                    )
+                }
+
+                DmsCard {
+                    DmsKeyValueRow(
+                        label = "Hardware backing",
+                        value = state.keyBackingType.label,
+                        valueColor = DmsEmerald
+                    )
+                    DmsDivider()
+                    DmsKeyValueRow(
+                        label = "Active key epoch",
+                        value = "dms_vault_master_key_v${state.policy.masterKeyEpoch}"
+                    )
+                    DmsDivider()
+                    DmsKeyValueRow(
+                        label = "AEAD binding",
+                        value = "V2 ITEM-ID AAD"
+                    )
+                    DmsDivider()
+                    DmsKeyValueRow(
+                        label = "Key fingerprint",
+                        value = state.policy.masterKeyFingerprint.take(17).ifBlank { "UNINITIALIZED" }
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(
+                        text = "Rotation generates a fresh AndroidKeyStore master KEK on epoch v${state.policy.masterKeyEpoch + 1}, atomically re-wraps all per-file DEKs and encrypted metadata with v2 AAD, verifies every unwrap, and destroys the retired master key without rewriting file blobs on disk.",
+                        color = DmsTextSecondary,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    if (!state.sessionActive || state.isDecoySession) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = "Unlock the Vault tab to authorize Master Key rotation.",
+                            color = DmsAmber,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(14.dp))
+                    DmsSecondaryButton(
+                        text = "Rotate Master Key to v${state.policy.masterKeyEpoch + 1}",
+                        icon = Icons.Outlined.SyncLock,
+                        accentTextColor = DmsEmerald,
+                        borderColor = DmsEmerald.copy(alpha = 0.45f),
+                        enabled = state.sessionActive && !state.isDecoySession && !state.isBusy,
+                        onClick = { showRotateKeyDialog = true },
+                        testTag = "settings_rotate_master_key_button",
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
@@ -502,29 +617,84 @@ fun SettingsScreen(
                     DmsDivider()
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "DMS is free, offline, and open source. If it is useful to you, optional support helps keep development going.",
+                        text = "DMS is free, offline, and open source. Optional Monero support is hidden unless you choose to view it.",
                         color = DmsTextSecondary,
                         style = MaterialTheme.typography.bodySmall
                     )
                     Spacer(modifier = Modifier.height(12.dp))
                     DmsSecondaryButton(
-                        text = "Buy Me a Coffee",
-                        icon = Icons.Outlined.LocalCafe,
+                        text = if (showMoneroSupport) "Hide Monero Donation" else "Show Monero Donation",
+                        icon = if (showMoneroSupport) Icons.Outlined.ExpandLess else Icons.Outlined.QrCode2,
                         accentTextColor = DmsAmber,
                         borderColor = DmsAmber.copy(alpha = 0.35f),
-                        onClick = {
-                            runCatching {
-                                context.startActivity(
-                                    Intent(
-                                        Intent.ACTION_VIEW,
-                                        Uri.parse("https://buymeacoffee.com/zhmurki")
-                                    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                )
-                            }
-                        },
-                        testTag = "settings_buy_me_coffee_button",
+                        onClick = { showMoneroSupport = !showMoneroSupport },
+                        testTag = "settings_monero_toggle_button",
                         modifier = Modifier.fillMaxWidth()
                     )
+
+                    AnimatedVisibility(
+                        visible = showMoneroSupport,
+                        enter = expandVertically(spring()) + fadeIn(),
+                        exit = shrinkVertically(spring()) + fadeOut()
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 12.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(DmsSurfaceRecessed)
+                                .border(0.75.dp, DmsHairline, RoundedCornerShape(12.dp))
+                                .padding(16.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Color.White)
+                                    .padding(8.dp)
+                            ) {
+                                Image(
+                                    painter = painterResource(id = R.drawable.ic_monero_qr),
+                                    contentDescription = "Monero donation QR code",
+                                    modifier = Modifier.size(188.dp)
+                                )
+                            }
+                            Text(
+                                text = "MONERO (XMR) ADDRESS",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = DmsTextMuted
+                            )
+                            SelectionContainer {
+                                Text(
+                                    text = MONERO_DONATION_ADDRESS,
+                                    color = DmsTextPrimary,
+                                    fontFamily = IbmPlexMonoFontFamily,
+                                    fontSize = 11.sp,
+                                    lineHeight = 16.sp,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("settings_monero_address_text")
+                                )
+                            }
+                            DmsSecondaryButton(
+                                text = if (moneroAddressCopied) "Address Copied" else "Copy Monero Address",
+                                icon = if (moneroAddressCopied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
+                                accentTextColor = if (moneroAddressCopied) DmsEmerald else DmsTextPrimary,
+                                borderColor = if (moneroAddressCopied) DmsEmerald.copy(alpha = 0.45f) else DmsBorderSubtle,
+                                onClick = {
+                                    val clipboard = context.getSystemService(ClipboardManager::class.java)
+                                    clipboard?.setPrimaryClip(
+                                        ClipData.newPlainText("Monero Address", MONERO_DONATION_ADDRESS)
+                                    )
+                                    moneroAddressCopied = true
+                                },
+                                testTag = "settings_monero_copy_button",
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -581,6 +751,56 @@ fun SettingsScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showChangePinDialog = false }) {
+                    Text(
+                        text = "Cancel",
+                        color = DmsTextSecondary,
+                        fontFamily = IbmPlexSansFontFamily,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+            }
+        )
+    }
+
+    // Confirm Atomic Master Key Rotation Dialog
+    if (showRotateKeyDialog) {
+        AlertDialog(
+            onDismissRequest = { showRotateKeyDialog = false },
+            containerColor = DmsSurfaceElevated,
+            shape = RoundedCornerShape(16.dp),
+            title = {
+                Text(
+                    text = "Rotate Vault Master Key",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = DmsTextPrimary
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Generate epoch v${state.policy.masterKeyEpoch + 1} in AndroidKeyStore, re-wrap ${state.vaultItems.size} vault object key(s) and metadata records with v2 AAD, verify round-trip unwrap, and destroy epoch v${state.policy.masterKeyEpoch}?",
+                        color = DmsTextPrimary,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Text(
+                        text = "If any verification step fails, rotation aborts cleanly and your existing epoch v${state.policy.masterKeyEpoch} key remains untouched.",
+                        color = DmsTextSecondary,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            },
+            confirmButton = {
+                DmsPrimaryButton(
+                    text = "Rotate Now",
+                    onClick = {
+                        showRotateKeyDialog = false
+                        onRotateMasterKey()
+                    },
+                    testTag = "settings_confirm_rotate_master_key_button"
+                )
+            },
+            dismissButton = {
+                TextButton(onClick = { showRotateKeyDialog = false }) {
                     Text(
                         text = "Cancel",
                         color = DmsTextSecondary,
