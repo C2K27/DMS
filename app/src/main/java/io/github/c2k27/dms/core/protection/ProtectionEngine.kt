@@ -3,6 +3,7 @@ package io.github.c2k27.dms.core.protection
 import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.admin.DevicePolicyManager
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -14,6 +15,7 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import io.github.c2k27.dms.MainActivity
 import io.github.c2k27.dms.R
 import io.github.c2k27.dms.core.audit.AuditEngine
 import io.github.c2k27.dms.core.crypto.VaultCryptoEngine
@@ -21,6 +23,7 @@ import io.github.c2k27.dms.core.policy.PolicyAction
 import io.github.c2k27.dms.core.risk.RiskAssessmentEngine
 import io.github.c2k27.dms.core.storage.DmsPreferencesRepository
 import io.github.c2k27.dms.core.storage.RiskLevel
+import io.github.c2k27.dms.core.storage.UsbWipeTarget
 import io.github.c2k27.dms.core.storage.VaultFileDao
 import java.io.File
 import java.security.SecureRandom
@@ -50,16 +53,22 @@ class ProtectionEngine(
     private val cryptoEngine: VaultCryptoEngine,
     private val preferences: DmsPreferencesRepository,
     private val vaultFileDao: VaultFileDao,
-    private val auditEngine: AuditEngine
+    private val auditEngine: AuditEngine,
+    private val deviceWipeInvoker: ((Int) -> Unit)? = null
 ) {
     companion object {
         const val CHANNEL_MONITOR = "dms_monitor_channel"
         const val CHANNEL_ALERTS = "dms_alerts_channel"
         const val ALERT_NOTIFICATION_ID = 4102
+        const val USB_WIPE_NOTIFICATION_ID = 4103
     }
 
     private val devicePolicyManager: DevicePolicyManager =
         context.getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
+
+    private fun invokeDevicePolicyWipe(flags: Int) {
+        deviceWipeInvoker?.invoke(flags) ?: devicePolicyManager.wipeData(flags)
+    }
 
     val adminComponent: ComponentName =
         ComponentName(context, DmsDeviceAdminReceiver::class.java)
@@ -278,9 +287,11 @@ class ProtectionEngine(
         clearTemporaryDecryptedFiles()
         clearClipboardSafely()
         cancelSensitiveNotifications()
+        cancelUsbGraceNotification()
         riskEngine?.clearWindow()
         try {
             preferences.consumePendingDirectBootEvent()
+            preferences.clearFallbackUsbWipe()
         } catch (_: Exception) {
         }
         executed.add("DMS_RUNTIME_CLEARED")
@@ -312,6 +323,12 @@ class ProtectionEngine(
                 lastBackupFileCount = 0,
                 recoveryKeyFingerprint = "",
                 lastRestoreTestTimestamp = 0L,
+                lastBackupVerifiedTimestamp = 0L,
+                lastBackupVerifiedFileCount = 0,
+                lastBackupVerifiedFormatVersion = 0,
+                lastBackupHealthPassed = false,
+                usbWipePendingDeadlineMillis = 0L,
+                usbWipePendingReason = "",
                 currentRiskLevel = RiskLevel.LOW,
                 lastAttentionReason = ""
             )
@@ -319,6 +336,63 @@ class ProtectionEngine(
         executed.add("DMS_STATE_RESET")
 
         return ProtectionExecutionReport(executed)
+    }
+
+    /**
+     * Executes the opt-in USB-Connect Wipe rule according to the selected Wipe Target:
+     * - APP_VAULT_ONLY: runs zero-trace cryptographic vault, key, and audit wipe.
+     * - FULL_DEVICE_RESET: attempts Android DevicePolicyManager.wipeData(0). If Device Admin
+     *   is inactive or blocked by OEM/MDM policy (SecurityException / runtime failure), falls back
+     *   immediately to zero-trace App Vault wipe so local secrets are never left exposed.
+     */
+    suspend fun executeUsbConnectWipe(
+        target: UsbWipeTarget,
+        reason: String,
+        riskEngine: RiskAssessmentEngine? = null,
+        openCleanEmptySession: Boolean = false
+    ): UsbWipeExecutionResult {
+        cancelUsbGraceNotification()
+
+        if (target == UsbWipeTarget.FULL_DEVICE_RESET) {
+            val authorized = isDeviceAdminActive() || isDeviceOwner()
+            if (authorized) {
+                try {
+                    preferences.clearFallbackUsbWipe()
+                    preferences.updatePolicy { cfg ->
+                        cfg.copy(
+                            usbWipePendingDeadlineMillis = 0L,
+                            usbWipePendingReason = ""
+                        )
+                    }
+                    invokeDevicePolicyWipe(0)
+                    return UsbWipeExecutionResult.DeviceResetDispatched(
+                        detail = "DevicePolicyManager factory reset dispatched ($reason)"
+                    )
+                } catch (_: SecurityException) {
+                    // OEM / Android policy blocked wipeData(): fall back immediately to zero-trace App Vault wipe
+                } catch (_: Exception) {
+                    // Unexpected DPM failure: fall back immediately to zero-trace App Vault wipe
+                }
+            }
+
+            executeStealthDuressWipeAndReset(
+                riskEngine = riskEngine,
+                openCleanEmptySession = openCleanEmptySession
+            )
+            return UsbWipeExecutionResult.VaultWiped(
+                fallbackFromDeviceReset = true,
+                detail = "Full Device Reset unavailable or blocked; zero-trace App Vault wipe executed ($reason)"
+            )
+        }
+
+        executeStealthDuressWipeAndReset(
+            riskEngine = riskEngine,
+            openCleanEmptySession = openCleanEmptySession
+        )
+        return UsbWipeExecutionResult.VaultWiped(
+            fallbackFromDeviceReset = false,
+            detail = "Zero-trace App Vault wipe executed ($reason)"
+        )
     }
 
     /**
@@ -341,7 +415,7 @@ class ProtectionEngine(
             detail = "User-confirmed authorized factory reset requested via DevicePolicyManager."
         )
         return try {
-            devicePolicyManager.wipeData(0)
+            invokeDevicePolicyWipe(0)
             DeviceWipeResult.Dispatched
         } catch (e: SecurityException) {
             DeviceWipeResult.NotAuthorized("OS denied wipeData(): ${e.message ?: "requires Device Owner/Admin privilege"}")
@@ -378,6 +452,49 @@ class ProtectionEngine(
         try {
             NotificationManagerCompat.from(context).cancel(ALERT_NOTIFICATION_ID)
         } catch (_: Exception) {
+        }
+    }
+
+    fun cancelUsbGraceNotification() {
+        try {
+            NotificationManagerCompat.from(context).cancel(USB_WIPE_NOTIFICATION_ID)
+        } catch (_: Exception) {
+        }
+    }
+
+    fun postUsbGraceCountdownNotification(remainingSeconds: Int, target: UsbWipeTarget) {
+        ensureNotificationChannels()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) return
+        }
+        val launchIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        }
+        val pendingIntent = PendingIntent.getActivity(
+            context,
+            USB_WIPE_NOTIFICATION_ID,
+            launchIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val secs = remainingSeconds.coerceAtLeast(1)
+        val targetLabel = if (target == UsbWipeTarget.FULL_DEVICE_RESET) "Device Reset" else "Vault Wipe"
+        val notification = NotificationCompat.Builder(context, CHANNEL_ALERTS)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle("USB $targetLabel in ${secs}s")
+            .setContentText("Open DMS and unlock with your primary PIN or biometrics to cancel.")
+            .setContentIntent(pendingIntent)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .build()
+        try {
+            NotificationManagerCompat.from(context).notify(USB_WIPE_NOTIFICATION_ID, notification)
+        } catch (_: SecurityException) {
         }
     }
 

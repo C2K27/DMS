@@ -159,7 +159,12 @@ class MainActivity : FragmentActivity() {
     private val shakeSensorListener = object : SensorEventListener {
         override fun onSensorChanged(event: SensorEvent) {
             val ui = dmsViewModel.uiState.value
-            if (!ui.policy.duressShakeGestureEnabled || ui.isDuressGestureDryRunActive) {
+            // Hardened lock-screen guard: ignore shakes when disabled, in Dry-Run, or while Vault is unlocked.
+            if (!ui.policy.duressShakeGestureEnabled ||
+                ui.isDuressGestureDryRunActive ||
+                ui.sessionActive
+            ) {
+                duressShakeDetector.reset()
                 return
             }
             val triggered = duressShakeDetector.recordAcceleration(
@@ -169,7 +174,7 @@ class MainActivity : FragmentActivity() {
                 timestampMillis = SystemClock.elapsedRealtime()
             )
             if (triggered) {
-                dmsViewModel.triggerStealthDuressWipe()
+                dmsViewModel.armShakeSecondGate()
             }
         }
 
@@ -275,6 +280,7 @@ class MainActivity : FragmentActivity() {
         } catch (_: Exception) {
         }
         duressShakeDetector.reset()
+        dmsViewModel.clearShakeSecondGate()
     }
 
     override fun onStop() {
@@ -396,7 +402,10 @@ private fun DmsRootApp(
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_PAUSE -> isLifecyclePaused = true
-                Lifecycle.Event.ON_RESUME -> isLifecyclePaused = false
+                Lifecycle.Event.ON_RESUME -> {
+                    isLifecyclePaused = false
+                    viewModel.onAppResumed()
+                }
                 Lifecycle.Event.ON_STOP -> {
                     isLifecyclePaused = true
                     viewModel.onAppBackgrounded()
@@ -706,6 +715,7 @@ private fun DmsRootApp(
                                     )
                                 },
                                 onStealthDuressLogoTriggered = { viewModel.triggerStealthDuressWipe() },
+                                onTryCompleteShakeSecondGate = { viewModel.tryCompleteShakeSecondGate() },
                                 onLockVault = { viewModel.lockVaultNow() },
                                 onImportUri = { viewModel.importFileIntoVault(it) },
                                 onPrepareCameraCapture = { viewModel.preparePrivateCameraCapture() },
@@ -742,6 +752,15 @@ private fun DmsRootApp(
                                 onResetInactivityClock = { viewModel.resetInactivityClockNow() },
                                 onPanicTapLevel1 = { viewModel.triggerPanicTapLevel1() },
                                 onPanicCryptographicErase = { viewModel.triggerVaultCryptographicErasure("PANIC_HOLD_CONFIRMED") },
+                                onArmUsbConnectWipe = { viewModel.armUsbConnectWipe() },
+                                onDisarmUsbConnectWipe = { viewModel.disarmUsbConnectWipe() },
+                                onSetUsbWipeTarget = { viewModel.setUsbWipeTarget(it) },
+                                onSetUsbWipeGraceDelay = { viewModel.setUsbWipeGraceDelay(it) },
+                                onSetUsbWipeTrustedPortFilter = { viewModel.setUsbWipeTrustedPortFilter(it) },
+                                onRequestDeviceAdmin = {
+                                    val app = activity.application as DmsApplication
+                                    deviceAdminLauncher.launch(app.protectionEngine.createEnableDeviceAdminIntent())
+                                },
                                 onOpenBackupScreen = {
                                     navController.navigate(DmsRoutes.BACKUP) { launchSingleTop = true }
                                 }
@@ -759,6 +778,11 @@ private fun DmsRootApp(
                                 onSetDuressLogoTapEnabled = { viewModel.setDuressLogoTapGestureEnabled(it) },
                                 onSetDuressShakeEnabled = { viewModel.setDuressShakeGestureEnabled(it) },
                                 onSetDuressDryRunActive = { viewModel.setDuressGestureDryRunActive(it) },
+                                onArmUsbConnectWipe = { viewModel.armUsbConnectWipe() },
+                                onDisarmUsbConnectWipe = { viewModel.disarmUsbConnectWipe() },
+                                onSetUsbWipeTarget = { viewModel.setUsbWipeTarget(it) },
+                                onSetUsbWipeGraceDelay = { viewModel.setUsbWipeGraceDelay(it) },
+                                onSetUsbWipeTrustedPortFilter = { viewModel.setUsbWipeTrustedPortFilter(it) },
                                 onOpenBackupScreen = {
                                     navController.navigate(DmsRoutes.BACKUP) { launchSingleTop = true }
                                 },

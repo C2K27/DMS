@@ -7,10 +7,12 @@ import io.github.c2k27.dms.core.crypto.VaultKeyProvider
 import io.github.c2k27.dms.core.policy.PolicyAction
 import io.github.c2k27.dms.core.policy.PolicyEngine
 import io.github.c2k27.dms.core.protection.DuressShakeDetector
+import io.github.c2k27.dms.core.protection.ShakeSampleOutcome
 import io.github.c2k27.dms.core.protection.StealthMultiTapDetector
 import io.github.c2k27.dms.core.risk.RiskAssessmentEngine
 import io.github.c2k27.dms.core.risk.SignalEvent
 import io.github.c2k27.dms.core.risk.SignalType
+import io.github.c2k27.dms.core.storage.BackupHealthStatus
 import io.github.c2k27.dms.core.storage.DmsPolicyConfig
 import io.github.c2k27.dms.core.storage.RiskLevel
 import org.junit.Assert.assertArrayEquals
@@ -608,37 +610,115 @@ class DmsCoreEnginesTest {
     }
 
     @Test
-    fun duressShakeDetectorIgnoresWalkingDebouncesBounceAndTriggersOnThreeFirmPeaks() {
-        val detector = DuressShakeDetector(
-            thresholdG = 2.7,
-            requiredPeaks = 3,
-            windowMillis = 1_200L,
-            minPeakSpacingMillis = 150L,
-            cooldownMillis = 3_000L
-        )
+    fun duressShakeDetectorRejectsDropsCarBumpsAndTriggersOnlyOnAlternatingRhythmicShake() {
+        val detector = DuressShakeDetector()
 
-        // Resting 1g gravity and light walking (~1.5g net) must never trigger
+        // 1. Resting 1g gravity and light walking (~1.5g net) must never trigger
         for (i in 0 until 20) {
             assertFalse(detector.recordAcceleration(0f, 9.81f, 0f, 1_000L + i * 50L))
             assertFalse(detector.recordAcceleration(0f, 24.0f, 0f, 3_000L + i * 200L))
         }
 
-        // High-G peaks spaced closer than 150ms are debounced as a single shake bounce
-        val t0 = 10_000L
-        assertFalse(detector.recordAcceleration(42f, 0f, 0f, t0))
-        assertFalse(detector.recordAcceleration(42f, 0f, 0f, t0 + 40L))
-        assertFalse(detector.recordAcceleration(42f, 0f, 0f, t0 + 80L))
-        assertEquals(1, detector.currentPeakCount(t0 + 100L))
+        // 2. Repeated vertical car bumps in the same direction (+Z) must be rejected
+        val tBump = 10_000L
+        assertEquals(
+            ShakeSampleOutcome.PeakRecorded(1, 4),
+            detector.recordAccelerationDetailed(0f, 0f, 44f, tBump)
+        )
+        assertEquals(
+            ShakeSampleOutcome.SameDirectionRejected,
+            detector.recordAccelerationDetailed(0f, 0f, 46f, tBump + 200L)
+        )
+        assertEquals(
+            ShakeSampleOutcome.SameDirectionRejected,
+            detector.recordAccelerationDetailed(0f, 0f, 45f, tBump + 400L)
+        )
+        assertEquals(1, detector.currentPeakCount(tBump + 420L))
 
-        // Second distinct peak at +220ms, third distinct peak at +460ms triggers
-        assertFalse(detector.recordAcceleration(0f, -44f, 0f, t0 + 220L))
-        assertEquals(2, detector.currentPeakCount(t0 + 250L))
-        assertTrue(detector.recordAcceleration(0f, 0f, 45f, t0 + 460L))
+        // 3. Free-fall drop followed by floor impact and bounces must be suppressed
+        val tDrop = 20_000L
+        assertEquals(
+            ShakeSampleOutcome.DropSuppressed,
+            detector.recordAccelerationDetailed(0.5f, 0.4f, 0.2f, tDrop) // < 3.5 m/s^2 free fall
+        )
+        assertTrue(detector.isDropSuppressed(tDrop + 200L))
+        assertEquals(
+            ShakeSampleOutcome.DropSuppressed,
+            detector.recordAccelerationDetailed(50f, 0f, 0f, tDrop + 180L)
+        )
+        assertEquals(
+            ShakeSampleOutcome.DropSuppressed,
+            detector.recordAccelerationDetailed(-50f, 0f, 0f, tDrop + 360L)
+        )
+        assertEquals(0, detector.currentPeakCount(tDrop + 400L))
 
-        // Cooldown prevents immediate second fire
-        assertFalse(detector.recordAcceleration(45f, 0f, 0f, t0 + 700L))
-        assertFalse(detector.recordAcceleration(45f, 0f, 0f, t0 + 950L))
-        assertFalse(detector.recordAcceleration(45f, 0f, 0f, t0 + 1_200L))
+        // 4. Hard concrete impact (> 12g) without free-fall also triggers drop suppression
+        val tImpact = 30_000L
+        assertEquals(
+            ShakeSampleOutcome.DropSuppressed,
+            detector.recordAccelerationDetailed(150f, 0f, 0f, tImpact)
+        )
+        assertTrue(detector.isDropSuppressed(tImpact + 300L))
+
+        // 5. Slow separate bumps (> 450ms apart) break chain and never trigger
+        val tSlow = 40_000L
+        assertFalse(detector.recordAcceleration(44f, 0f, 0f, tSlow))
+        assertFalse(detector.recordAcceleration(-44f, 0f, 0f, tSlow + 600L))
+        assertEquals(1, detector.currentPeakCount(tSlow + 620L))
+
+        // 6. True 4-peak alternating back-and-forth wrist shake within cadence triggers cleanly
+        val tShake = 50_000L
+        assertEquals(
+            ShakeSampleOutcome.PeakRecorded(1, 4),
+            detector.recordAccelerationDetailed(44f, 0f, 0f, tShake)
+        )
+        // Ringing < 120ms is ignored
+        assertEquals(
+            ShakeSampleOutcome.Ignored,
+            detector.recordAccelerationDetailed(-44f, 0f, 0f, tShake + 60L)
+        )
+        assertEquals(
+            ShakeSampleOutcome.PeakRecorded(2, 4),
+            detector.recordAccelerationDetailed(-45f, 0f, 0f, tShake + 200L)
+        )
+        assertEquals(
+            ShakeSampleOutcome.PeakRecorded(3, 4),
+            detector.recordAccelerationDetailed(45f, 0f, 0f, tShake + 400L)
+        )
+        assertEquals(
+            ShakeSampleOutcome.Triggered,
+            detector.recordAccelerationDetailed(-46f, 0f, 0f, tShake + 600L)
+        )
+
+        // 7. Cooldown prevents immediate second fire
+        assertFalse(detector.recordAcceleration(45f, 0f, 0f, tShake + 850L))
+        assertFalse(detector.recordAcceleration(-45f, 0f, 0f, tShake + 1_050L))
+        assertFalse(detector.recordAcceleration(45f, 0f, 0f, tShake + 1_250L))
+        assertFalse(detector.recordAcceleration(-45f, 0f, 0f, tShake + 1_450L))
+    }
+
+    @Test
+    fun backupHealthStatusAccuratelyTracksUntestedHealthyAndFailedStates() {
+        val now = System.currentTimeMillis()
+        assertEquals(BackupHealthStatus.NEEDS_BACKUP, DmsPolicyConfig().backupHealthStatus)
+
+        val exportedOnly = DmsPolicyConfig(lastBackupTimestamp = now)
+        assertEquals(BackupHealthStatus.UNTESTED, exportedOnly.backupHealthStatus)
+
+        val verified = exportedOnly.copy(
+            lastBackupVerifiedTimestamp = now + 5_000L,
+            lastBackupHealthPassed = true
+        )
+        assertEquals(BackupHealthStatus.HEALTHY, verified.backupHealthStatus)
+
+        val newerBackupUntested = verified.copy(lastBackupTimestamp = now + 10_000L)
+        assertEquals(BackupHealthStatus.UNTESTED, newerBackupUntested.backupHealthStatus)
+
+        val failedCheck = verified.copy(
+            lastBackupVerifiedTimestamp = now + 15_000L,
+            lastBackupHealthPassed = false
+        )
+        assertEquals(BackupHealthStatus.FAILED, failedCheck.backupHealthStatus)
     }
 
     @Test

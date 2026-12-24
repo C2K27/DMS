@@ -393,6 +393,10 @@ class DmsVaultAndBackupV2Test {
                 lastBackupSha256 = "abcdef123456",
                 lastBackupFileCount = 1,
                 recoveryKeyFingerprint = "AA:BB:CC",
+                lastBackupVerifiedTimestamp = System.currentTimeMillis() - 5_000L,
+                lastBackupVerifiedFileCount = 1,
+                lastBackupVerifiedFormatVersion = 2,
+                lastBackupHealthPassed = true,
                 currentRiskLevel = RiskLevel.HIGH,
                 lastAttentionReason = "Suspicious USB host connected"
             )
@@ -434,5 +438,9 @@ class DmsVaultAndBackupV2Test {
         assertEquals("", after.lastBackupSha256)
         assertEquals(0, after.lastBackupFileCount)
         assertEquals("", after.recoveryKeyFingerprint)
+        assertEquals(0L, after.lastBackupVerifiedTimestamp)
+        assertEquals(0, after.lastBackupVerifiedFileCount)
+        assertEquals(0, after.lastBackupVerifiedFormatVersion)
+        assertFalse(after.lastBackupHealthPassed)
     }
 }

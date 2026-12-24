@@ -16,14 +16,16 @@ Download `DMS.apk`, verify the SHA-256 checksum, install, set a local PIN, and t
 
 * **Hardware-Backed Vault:** Per-file AES-256-GCM encryption wrapped by AndroidKeyStore (StrongBox/TEE when available) with PIN or biometric unlock.
 * **RAM-Only Viewers & Private Capture:** View photos, PDFs, and notes inside DMS; capture photos straight into the vault without touching DCIM/Gallery; scrub EXIF and file metadata on import.
-* **Local Containment & Duress:** Inactivity timers, panic lockdown, screen privacy toggles, BadUSB/HID inspection inside DMS, and an optional Duress PIN (decoy vault or confirmed key erasure).
-* **Portable Offline Backups:** Export encrypted `.dmsvault` containers to local storage or USB OTG with a 24-word/hex recovery key and non-destructive restore tests.
+* **Local Containment & Duress:** Inactivity timers, panic lockdown, screen privacy toggles, BadUSB/HID inspection, Duress PIN (separate Decoy Vault vs Silent Wipe), hardened 2-gate lock-screen shake-to-wipe, and opt-in **USB-Connect Wipe** (OFF by default, `ARM USB WIPE` confirmation, `0s`/`3s`/`10s`/`30s` grace delay cancelable by primary PIN or biometrics, Trusted Port/Charger Filter, and Direct Boot Fallback Wipe Queue).
+* **Portable Offline Backups:** Export encrypted `.dmsvault` containers (streaming v2 with v1 fallback) to local storage or USB OTG with a 24-word/hex recovery key, backup integrity health checks, and non-destructive restore tests.
 
-## Boundaries
+## Boundaries & Android OS Limits
 
 * Importing encrypts copies only; DMS cannot silently delete originals stored in other apps.
-* Unprivileged Android apps cannot block OS-level USB/HID attacks outside DMS, guarantee JVM/ART heap zeroization, or wipe a rooted device.
-* Vault erasure destroys DMS keys and encrypted blobs only, never your whole phone.
+* **Kernel USB Enumeration Limit:** User-space Android apps cannot reliably block kernel-level USB enumeration, USB-PD negotiation, or low-level hardware exploits before Android delivers USB/power broadcasts to DMS. USB-Connect Wipe is a best-effort user-space layer on top of Android's lock screen and Keystore encryption.
+* **Device Admin & OEM/MDM Limits:** Full Device Reset requires active Device Admin or Device Owner provisioning and can still be restricted or blocked by phone makers or MDM policies. Whenever Full Device Reset is unavailable or denied, DMS falls back immediately to a zero-trace App Vault wipe (and queues a fallback wipe in Device Protected Storage if interrupted during sleep or Direct Boot).
+* **Zero-Trace Log Trade-Off:** Zero-trace vault wipes erase activity logs along with keys and files, maximizing plausible deniability while also removing local records of tampering or accidental triggers.
+* Real-device verification protocol for physical USB ports, hubs, cars, Doze wake, and Device Admin testing is documented in [docs/USB_CONNECT_WIPE_TESTING.md](docs/USB_CONNECT_WIPE_TESTING.md).
 
 ## Build
 

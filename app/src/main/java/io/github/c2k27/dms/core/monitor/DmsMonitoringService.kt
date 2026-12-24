@@ -166,12 +166,21 @@ class DmsMonitoringService : Service() {
                             )
                         }
                     }
+
+                    Intent.ACTION_SCREEN_ON,
+                    Intent.ACTION_USER_PRESENT -> {
+                        serviceScope.launch {
+                            app.monitoringCoordinator.drainFallbackAndGraceQueue()
+                        }
+                    }
                 }
             }
         }
         val filter = IntentFilter().apply {
             addAction(ACTION_USB_STATE)
             addAction(Intent.ACTION_AIRPLANE_MODE_CHANGED)
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_USER_PRESENT)
         }
         ContextCompat.registerReceiver(this, receiver, filter, ContextCompat.RECEIVER_EXPORTED)
         dynamicReceiver = receiver
@@ -206,9 +215,19 @@ class DmsMonitoringService : Service() {
 
     private fun startTimerLoop(app: DmsApplication) {
         serviceScope.launch {
+            var tickCounter = 0
             while (isActive) {
-                app.monitoringCoordinator.evaluateTimersOffline()
-                delay(30_000L)
+                val hasActiveUsbCountdown = app.monitoringCoordinator.hasActiveUsbWipeGraceOrQueue()
+                if (hasActiveUsbCountdown) {
+                    app.monitoringCoordinator.drainFallbackAndGraceQueue()
+                    delay(1_000L)
+                } else {
+                    if (tickCounter % 30 == 0) {
+                        app.monitoringCoordinator.evaluateTimersOffline()
+                    }
+                    delay(1_000L)
+                }
+                tickCounter++
             }
         }
     }

@@ -36,9 +36,58 @@ enum class TimerExpirationResponse(val label: String) {
     CRYPTOGRAPHIC_VAULT_ERASURE("Cryptographic Vault Erasure (Destroy Keys)")
 }
 
-enum class DuressActionMode(val code: String, val label: String) {
-    DECOY_EMPTY_VAULT("DECOY_EMPTY_VAULT", "Open Decoy Empty Vault (Default)"),
-    SILENT_CRYPTOGRAPHIC_ERASE("SILENT_CRYPTOGRAPHIC_ERASE", "Silent Cryptographic Vault Erasure")
+enum class VaultSessionMode {
+    LOCKED,
+    PRIMARY_UNLOCKED,
+    DECOY_VAULT,
+    POST_SILENT_WIPE
+}
+
+enum class BackupHealthStatus(val badgeLabel: String) {
+    HEALTHY("HEALTHY"),
+    UNTESTED("UNTESTED"),
+    NEEDS_BACKUP("NO BACKUP"),
+    FAILED("CHECK FAILED")
+}
+
+enum class DuressActionMode(
+    val code: String,
+    val label: String,
+    val shortBadge: String,
+    val summary: String
+) {
+    DECOY_EMPTY_VAULT(
+        code = "DECOY_EMPTY_VAULT",
+        label = "Decoy Vault (Safe & Reversible)",
+        shortBadge = "DECOY VAULT",
+        summary = "Opens a clean empty decoy vault. Your real files, keys, timers, and logs stay untouched until you lock and enter your primary PIN."
+    ),
+    SILENT_CRYPTOGRAPHIC_ERASE(
+        code = "SILENT_CRYPTOGRAPHIC_ERASE",
+        label = "Silent Wipe (Permanent & Zero-Trace)",
+        shortBadge = "SILENT WIPE",
+        summary = "Immediately destroys local keys, vault files, and activity logs, resets timers, keeps your primary PIN, and opens a clean empty vault with zero warnings."
+    )
+}
+
+enum class UsbWipeTarget(
+    val code: String,
+    val label: String,
+    val shortBadge: String,
+    val summary: String
+) {
+    APP_VAULT_ONLY(
+        code = "APP_VAULT_ONLY",
+        label = "App Vault Only (Zero-Trace)",
+        shortBadge = "VAULT ONLY",
+        summary = "Destroys all local vault keys, encrypted files, and activity logs, resets DMS timers, and keeps your primary PIN."
+    ),
+    FULL_DEVICE_RESET(
+        code = "FULL_DEVICE_RESET",
+        label = "Full Device Reset (Device Admin)",
+        shortBadge = "DEVICE RESET",
+        summary = "Requests an Android factory reset via Device Admin / policy. If Device Admin is missing or blocked by your phone maker, DMS falls back immediately to a zero-trace App Vault wipe."
+    )
 }
 
 enum class VaultCategoryFilter(val label: String) {
@@ -126,6 +175,14 @@ data class DmsPolicyConfig(
     val badUsbAutoLockEnabled: Boolean = true,
     val trustedUsbDeviceIds: Set<String> = emptySet(),
 
+    // Opt-in USB-Connect Wipe Rule (Dead Man's Switch; OFF by default)
+    val usbConnectWipeEnabled: Boolean = false,
+    val usbWipeTarget: UsbWipeTarget = UsbWipeTarget.APP_VAULT_ONLY,
+    val usbWipeGraceDelaySeconds: Int = 10,
+    val usbWipeTrustedPortFilterEnabled: Boolean = true,
+    val usbWipePendingDeadlineMillis: Long = 0L,
+    val usbWipePendingReason: String = "",
+
     // Protection Timers (anchored to lastAuthTimestamp)
     val lastAuthTimestamp: Long = System.currentTimeMillis(),
     val lastActivityTimestamp: Long = System.currentTimeMillis(),
@@ -149,12 +206,19 @@ data class DmsPolicyConfig(
     val lastBackupFileCount: Int = 0,
     val recoveryKeyFingerprint: String = "",
     val lastRestoreTestTimestamp: Long = 0L,
+    val lastBackupVerifiedTimestamp: Long = 0L,
+    val lastBackupVerifiedFileCount: Int = 0,
+    val lastBackupVerifiedFormatVersion: Int = 0,
+    val lastBackupHealthPassed: Boolean = false,
 
     // Current runtime risk summary
     val currentRiskLevel: RiskLevel = RiskLevel.LOW,
     val lastAttentionReason: String = "",
     val quickSetupDismissed: Boolean = false
 ) {
+    val lastAnyBackupTestTimestamp: Long
+        get() = maxOf(lastBackupVerifiedTimestamp, lastRestoreTestTimestamp)
+
     val isBackupRecent: Boolean
         get() {
             if (lastBackupTimestamp <= 0L) return false
@@ -165,6 +229,15 @@ data class DmsPolicyConfig(
             }
             val maxAgeMs = days * 24L * 60L * 60L * 1000L
             return (System.currentTimeMillis() - lastBackupTimestamp) <= maxAgeMs
+        }
+
+    val backupHealthStatus: BackupHealthStatus
+        get() = when {
+            lastBackupVerifiedTimestamp > 0L && !lastBackupHealthPassed -> BackupHealthStatus.FAILED
+            lastBackupTimestamp <= 0L && lastAnyBackupTestTimestamp <= 0L -> BackupHealthStatus.NEEDS_BACKUP
+            lastAnyBackupTestTimestamp <= 0L -> BackupHealthStatus.UNTESTED
+            lastBackupTimestamp > 0L && lastAnyBackupTestTimestamp < lastBackupTimestamp -> BackupHealthStatus.UNTESTED
+            else -> BackupHealthStatus.HEALTHY
         }
 
     val effectiveProtectionStatus: ProtectionStatus

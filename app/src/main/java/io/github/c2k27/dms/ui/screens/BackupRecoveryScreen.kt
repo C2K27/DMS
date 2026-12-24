@@ -48,6 +48,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.c2k27.dms.core.storage.BackupHealthStatus
 import io.github.c2k27.dms.core.storage.BackupReminderSchedule
 import io.github.c2k27.dms.ui.DmsUiState
 import io.github.c2k27.dms.ui.components.BadgeTone
@@ -63,6 +64,7 @@ import io.github.c2k27.dms.ui.components.SectionHeader
 import io.github.c2k27.dms.ui.components.StatusBadge
 import io.github.c2k27.dms.ui.components.dmsTextFieldColors
 import io.github.c2k27.dms.ui.theme.DmsAmber
+import io.github.c2k27.dms.ui.theme.DmsCrimson
 import io.github.c2k27.dms.ui.theme.DmsEmerald
 import io.github.c2k27.dms.ui.theme.DmsSurfaceElevated
 import io.github.c2k27.dms.ui.theme.DmsSurfaceRecessed
@@ -125,8 +127,23 @@ fun BackupRecoveryScreen(
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 20.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
-        // 1. Header & Last Backup Status
+        // 1. Header & Backup Health Check Card
         item(key = "last_backup_card") {
+            val health = state.policy.backupHealthStatus
+            val healthTone = when (health) {
+                BackupHealthStatus.HEALTHY -> BadgeTone.EMERALD
+                BackupHealthStatus.UNTESTED, BackupHealthStatus.NEEDS_BACKUP -> BadgeTone.AMBER
+                BackupHealthStatus.FAILED -> BadgeTone.CRIMSON
+            }
+            val lastTestedTs = state.policy.lastAnyBackupTestTimestamp
+            val lastHealthSummary = when {
+                lastTestedTs <= 0L -> "Never tested"
+                !state.policy.lastBackupHealthPassed -> "Failed · ${DmsFormatters.formatShortTimestamp(lastTestedTs)}"
+                state.policy.lastBackupVerifiedFormatVersion > 0 -> {
+                    "Verified V${state.policy.lastBackupVerifiedFormatVersion} (${state.policy.lastBackupVerifiedFileCount} file(s)) · ${DmsFormatters.formatShortTimestamp(lastTestedTs)}"
+                }
+                else -> "Verified · ${DmsFormatters.formatShortTimestamp(lastTestedTs)}"
+            }
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -141,52 +158,89 @@ fun BackupRecoveryScreen(
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "Backup & Recovery",
+                            text = "Backup & Health Check",
                             style = MaterialTheme.typography.headlineMedium,
                             color = DmsTextPrimary
                         )
                     }
                     Spacer(modifier = Modifier.width(12.dp))
                     StatusBadge(
-                        text = if (state.policy.isBackupRecent) "UP TO DATE" else "ACTION NEEDED",
-                        tone = if (state.policy.isBackupRecent) BadgeTone.EMERALD else BadgeTone.AMBER,
-                        modifier = Modifier.padding(top = 4.dp)
+                        text = health.badgeLabel,
+                        tone = healthTone,
+                        modifier = Modifier
+                            .padding(top = 4.dp)
+                            .testTag("backup_health_status_badge")
                     )
                 }
 
-                if (!state.policy.isBackupRecent) {
+                if (health == BackupHealthStatus.FAILED) {
+                    DmsNoticeBanner(
+                        icon = Icons.Filled.Warning,
+                        title = "LAST BACKUP CHECK FAILED",
+                        body = "Your last verified .dmsvault file failed integrity or decryption checks. Export a fresh backup and verify it now.",
+                        tone = BadgeTone.CRIMSON
+                    )
+                } else if (!state.policy.isBackupRecent) {
                     DmsNoticeBanner(
                         icon = Icons.Filled.Warning,
                         title = "NO RECENT VERIFIED BACKUP",
-                        body = "If cryptographic vault erasure is triggered without a recent .dmsvault container stored offline (such as on a USB OTG drive), local vault contents are permanently unrecoverable.",
+                        body = "If your vault is erased without a tested offline .dmsvault backup on another drive, your files cannot be recovered.",
+                        tone = BadgeTone.AMBER
+                    )
+                } else if (health == BackupHealthStatus.UNTESTED) {
+                    DmsNoticeBanner(
+                        icon = Icons.Filled.Warning,
+                        title = "BACKUP NOT TESTED YET",
+                        body = "Run a quick integrity check or non-destructive restore test below to confirm your saved .dmsvault file is intact.",
                         tone = BadgeTone.AMBER
                     )
                 }
 
-                DmsCard {
+                DmsCard(modifier = Modifier.testTag("backup_health_check_card")) {
                     DmsKeyValueRow(
-                        label = "Last successful export",
+                        label = "Last backup saved",
                         value = DmsFormatters.formatTimestamp(state.policy.lastBackupTimestamp)
                     )
                     DmsDivider()
                     DmsKeyValueRow(
-                        label = "Container SHA-256",
+                        label = "Last health check",
+                        value = lastHealthSummary,
+                        valueColor = when (health) {
+                            BackupHealthStatus.HEALTHY -> DmsEmerald
+                            BackupHealthStatus.FAILED -> DmsCrimson
+                            else -> DmsAmber
+                        }
+                    )
+                    DmsDivider()
+                    DmsKeyValueRow(
+                        label = "Last full decrypt test",
+                        value = DmsFormatters.formatTimestamp(state.policy.lastRestoreTestTimestamp)
+                    )
+                    DmsDivider()
+                    DmsKeyValueRow(
+                        label = "Backup SHA-256",
                         value = state.policy.lastBackupSha256.take(20).ifBlank { "NONE" }
                     )
                     DmsDivider()
                     DmsKeyValueRow(
-                        label = "Exported object count",
+                        label = "Exported files",
                         value = "${state.policy.lastBackupFileCount}"
-                    )
-                    DmsDivider()
-                    DmsKeyValueRow(
-                        label = "Last restore test",
-                        value = DmsFormatters.formatTimestamp(state.policy.lastRestoreTestTimestamp)
                     )
                     DmsDivider()
                     DmsKeyValueRow(
                         label = "Recovery key fingerprint",
                         value = state.policy.recoveryKeyFingerprint.ifBlank { "NOT GENERATED" }
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    DmsSecondaryButton(
+                        text = "Run Backup Health Check",
+                        icon = Icons.Outlined.VerifiedUser,
+                        accentTextColor = DmsEmerald,
+                        borderColor = DmsEmerald.copy(alpha = 0.45f),
+                        enabled = !state.isBusy,
+                        onClick = { verifyBackupLauncher.launch(arrayOf("*/*")) },
+                        testTag = "backup_health_check_button",
+                        modifier = Modifier.fillMaxWidth()
                     )
                 }
             }

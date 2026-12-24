@@ -76,7 +76,8 @@ class DmsApplication : Application() {
             riskEngine = riskEngine,
             policyEngine = policyEngine,
             protectionEngine = protectionEngine,
-            auditEngine = auditEngine
+            auditEngine = auditEngine,
+            isVaultSessionActiveProvider = { cryptoEngine.isSessionActive() }
         )
     }
 
@@ -94,6 +95,7 @@ class DmsApplication : Application() {
 
         appScope.launch {
             val cfg = preferences.getPolicySnapshot()
+            preferences.syncDirectBootUsbWipeConfig(cfg)
             keyStoreManager.setActiveMasterKeyEpoch(cfg.masterKeyEpoch)
             cryptoEngine.ensureMasterKey()
             if (cfg.masterKeyFingerprint.isBlank()) {

@@ -10,6 +10,8 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import io.github.c2k27.dms.core.protection.DirectBootUsbWipeSnapshot
+import io.github.c2k27.dms.core.protection.PendingFallbackUsbWipe
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -55,6 +57,13 @@ class DmsPreferencesRepository(private val context: Context) {
         val BADUSB_AUTO_LOCK_ENABLED = booleanPreferencesKey("badusb_auto_lock_enabled")
         val TRUSTED_USB_DEVICE_IDS = stringSetPreferencesKey("trusted_usb_device_ids")
 
+        val USB_WIPE_ENABLED = booleanPreferencesKey("usb_wipe_enabled")
+        val USB_WIPE_TARGET = stringPreferencesKey("usb_wipe_target")
+        val USB_WIPE_GRACE_SECONDS = intPreferencesKey("usb_wipe_grace_seconds")
+        val USB_WIPE_TRUSTED_PORT_FILTER = booleanPreferencesKey("usb_wipe_trusted_port_filter")
+        val USB_WIPE_PENDING_DEADLINE = longPreferencesKey("usb_wipe_pending_deadline")
+        val USB_WIPE_PENDING_REASON = stringPreferencesKey("usb_wipe_pending_reason")
+
         val LAST_AUTH_TS = longPreferencesKey("last_auth_ts")
         val LAST_ACTIVITY_TS = longPreferencesKey("last_activity_ts")
         val INACTIVITY_LOCK_ENABLED = booleanPreferencesKey("inactivity_lock_enabled")
@@ -75,6 +84,10 @@ class DmsPreferencesRepository(private val context: Context) {
         val LAST_BACKUP_COUNT = intPreferencesKey("last_backup_count")
         val RECOVERY_KEY_FINGERPRINT = stringPreferencesKey("recovery_key_fingerprint")
         val LAST_RESTORE_TEST_TS = longPreferencesKey("last_restore_test_ts")
+        val LAST_BACKUP_VERIFIED_TS = longPreferencesKey("last_backup_verified_ts")
+        val LAST_BACKUP_VERIFIED_COUNT = intPreferencesKey("last_backup_verified_count")
+        val LAST_BACKUP_VERIFIED_FORMAT = intPreferencesKey("last_backup_verified_format")
+        val LAST_BACKUP_HEALTH_PASSED = booleanPreferencesKey("last_backup_health_passed")
 
         val CURRENT_RISK_LEVEL = stringPreferencesKey("current_risk_level")
         val LAST_ATTENTION_REASON = stringPreferencesKey("last_attention_reason")
@@ -98,6 +111,10 @@ class DmsPreferencesRepository(private val context: Context) {
         val duressMode = prefs[Keys.DURESS_ACTION_MODE]?.let { code ->
             DuressActionMode.entries.firstOrNull { it.code == code }
         } ?: DuressActionMode.DECOY_EMPTY_VAULT
+
+        val usbWipeTarget = prefs[Keys.USB_WIPE_TARGET]?.let { code ->
+            UsbWipeTarget.entries.firstOrNull { it.code == code }
+        } ?: UsbWipeTarget.APP_VAULT_ONLY
 
         val legacyFlagSecure = prefs[Keys.FLAG_SECURE_ENABLED] ?: defaultConfig.flagSecureEnabled
         val blockScreenshots = prefs[Keys.BLOCK_SCREENSHOTS] ?: legacyFlagSecure
@@ -137,6 +154,12 @@ class DmsPreferencesRepository(private val context: Context) {
             badUsbGuardEnabled = prefs[Keys.BADUSB_GUARD_ENABLED] ?: defaultConfig.badUsbGuardEnabled,
             badUsbAutoLockEnabled = prefs[Keys.BADUSB_AUTO_LOCK_ENABLED] ?: defaultConfig.badUsbAutoLockEnabled,
             trustedUsbDeviceIds = prefs[Keys.TRUSTED_USB_DEVICE_IDS] ?: emptySet(),
+            usbConnectWipeEnabled = prefs[Keys.USB_WIPE_ENABLED] ?: false,
+            usbWipeTarget = usbWipeTarget,
+            usbWipeGraceDelaySeconds = (prefs[Keys.USB_WIPE_GRACE_SECONDS] ?: defaultConfig.usbWipeGraceDelaySeconds).coerceIn(0, 30),
+            usbWipeTrustedPortFilterEnabled = prefs[Keys.USB_WIPE_TRUSTED_PORT_FILTER] ?: true,
+            usbWipePendingDeadlineMillis = prefs[Keys.USB_WIPE_PENDING_DEADLINE] ?: 0L,
+            usbWipePendingReason = prefs[Keys.USB_WIPE_PENDING_REASON] ?: "",
             lastAuthTimestamp = prefs[Keys.LAST_AUTH_TS] ?: System.currentTimeMillis(),
             lastActivityTimestamp = prefs[Keys.LAST_ACTIVITY_TS] ?: System.currentTimeMillis(),
             inactivityLockEnabled = prefs[Keys.INACTIVITY_LOCK_ENABLED] ?: defaultConfig.inactivityLockEnabled,
@@ -155,6 +178,10 @@ class DmsPreferencesRepository(private val context: Context) {
             lastBackupFileCount = prefs[Keys.LAST_BACKUP_COUNT] ?: 0,
             recoveryKeyFingerprint = prefs[Keys.RECOVERY_KEY_FINGERPRINT] ?: "",
             lastRestoreTestTimestamp = prefs[Keys.LAST_RESTORE_TEST_TS] ?: 0L,
+            lastBackupVerifiedTimestamp = prefs[Keys.LAST_BACKUP_VERIFIED_TS] ?: 0L,
+            lastBackupVerifiedFileCount = prefs[Keys.LAST_BACKUP_VERIFIED_COUNT] ?: 0,
+            lastBackupVerifiedFormatVersion = prefs[Keys.LAST_BACKUP_VERIFIED_FORMAT] ?: 0,
+            lastBackupHealthPassed = prefs[Keys.LAST_BACKUP_HEALTH_PASSED] ?: false,
             currentRiskLevel = riskLevel,
             lastAttentionReason = prefs[Keys.LAST_ATTENTION_REASON] ?: "",
             quickSetupDismissed = prefs[Keys.QUICK_SETUP_DISMISSED] ?: false
@@ -203,6 +230,13 @@ class DmsPreferencesRepository(private val context: Context) {
             prefs[Keys.BADUSB_AUTO_LOCK_ENABLED] = next.badUsbAutoLockEnabled
             prefs[Keys.TRUSTED_USB_DEVICE_IDS] = next.trustedUsbDeviceIds
 
+            prefs[Keys.USB_WIPE_ENABLED] = next.usbConnectWipeEnabled
+            prefs[Keys.USB_WIPE_TARGET] = next.usbWipeTarget.code
+            prefs[Keys.USB_WIPE_GRACE_SECONDS] = next.usbWipeGraceDelaySeconds.coerceIn(0, 30)
+            prefs[Keys.USB_WIPE_TRUSTED_PORT_FILTER] = next.usbWipeTrustedPortFilterEnabled
+            prefs[Keys.USB_WIPE_PENDING_DEADLINE] = next.usbWipePendingDeadlineMillis
+            prefs[Keys.USB_WIPE_PENDING_REASON] = next.usbWipePendingReason
+
             prefs[Keys.LAST_AUTH_TS] = next.lastAuthTimestamp
             prefs[Keys.LAST_ACTIVITY_TS] = next.lastActivityTimestamp
             prefs[Keys.INACTIVITY_LOCK_ENABLED] = next.inactivityLockEnabled
@@ -223,11 +257,104 @@ class DmsPreferencesRepository(private val context: Context) {
             prefs[Keys.LAST_BACKUP_COUNT] = next.lastBackupFileCount
             prefs[Keys.RECOVERY_KEY_FINGERPRINT] = next.recoveryKeyFingerprint
             prefs[Keys.LAST_RESTORE_TEST_TS] = next.lastRestoreTestTimestamp
+            prefs[Keys.LAST_BACKUP_VERIFIED_TS] = next.lastBackupVerifiedTimestamp
+            prefs[Keys.LAST_BACKUP_VERIFIED_COUNT] = next.lastBackupVerifiedFileCount
+            prefs[Keys.LAST_BACKUP_VERIFIED_FORMAT] = next.lastBackupVerifiedFormatVersion
+            prefs[Keys.LAST_BACKUP_HEALTH_PASSED] = next.lastBackupHealthPassed
 
             prefs[Keys.CURRENT_RISK_LEVEL] = next.currentRiskLevel.code
             prefs[Keys.LAST_ATTENTION_REASON] = next.lastAttentionReason
             prefs[Keys.QUICK_SETUP_DISMISSED] = next.quickSetupDismissed
         }
+        syncDirectBootUsbWipeConfig(next)
+    }
+
+    private fun directBootPrefs() = context
+        .createDeviceProtectedStorageContext()
+        .getSharedPreferences("dms_direct_boot", Context.MODE_PRIVATE)
+
+    /**
+     * Mirrors non-sensitive USB-Connect Wipe rule settings into Device Protected Storage so
+     * Direct Boot broadcasts (prior to first unlock) know whether to queue a fallback wipe.
+     */
+    fun syncDirectBootUsbWipeConfig(policy: DmsPolicyConfig) {
+        try {
+            directBootPrefs().edit()
+                .putBoolean("usb_wipe_armed", policy.usbConnectWipeEnabled)
+                .putString("usb_wipe_target", policy.usbWipeTarget.code)
+                .putInt("usb_wipe_grace_sec", policy.usbWipeGraceDelaySeconds.coerceIn(0, 30))
+                .putBoolean("usb_wipe_trusted_filter", policy.usbWipeTrustedPortFilterEnabled)
+                .apply()
+            if (!policy.usbConnectWipeEnabled) {
+                clearFallbackUsbWipe()
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    fun getDirectBootUsbWipeConfig(): DirectBootUsbWipeSnapshot {
+        val prefs = directBootPrefs()
+        val targetCode = prefs.getString("usb_wipe_target", UsbWipeTarget.APP_VAULT_ONLY.code)
+        val target = UsbWipeTarget.entries.firstOrNull { it.code == targetCode }
+            ?: UsbWipeTarget.APP_VAULT_ONLY
+        return DirectBootUsbWipeSnapshot(
+            armed = prefs.getBoolean("usb_wipe_armed", false),
+            target = target,
+            graceDelaySeconds = prefs.getInt("usb_wipe_grace_sec", 10).coerceIn(0, 30),
+            trustedPortFilterEnabled = prefs.getBoolean("usb_wipe_trusted_filter", true)
+        )
+    }
+
+    /**
+     * Persists a pending USB-Connect Wipe in Device Protected Storage so missed attaches during
+     * Direct Boot / sleep or OEM-blocked factory resets still execute on next wake or unlock.
+     */
+    fun enqueueFallbackUsbWipe(entry: PendingFallbackUsbWipe) {
+        val prefs = directBootPrefs()
+        val existingDeadline = prefs.getLong("fallback_usb_wipe_deadline", 0L)
+        // Keep the earliest active deadline if a wipe is already queued
+        val effectiveDeadline = if (existingDeadline > 0L) {
+            minOf(existingDeadline, entry.deadlineMillis)
+        } else {
+            entry.deadlineMillis
+        }
+        prefs.edit()
+            .putBoolean("fallback_usb_wipe_pending", true)
+            .putString("fallback_usb_wipe_event", entry.eventCode)
+            .putString("fallback_usb_wipe_detail", entry.detail)
+            .putLong("fallback_usb_wipe_ts", entry.triggerTimestampMillis)
+            .putLong("fallback_usb_wipe_deadline", effectiveDeadline)
+            .putString("fallback_usb_wipe_target", entry.target.code)
+            .putBoolean("fallback_usb_wipe_direct_boot_or_blocked", entry.queuedDuringDirectBootOrBlocked)
+            .apply()
+    }
+
+    fun peekFallbackUsbWipe(): PendingFallbackUsbWipe? {
+        val prefs = directBootPrefs()
+        if (!prefs.getBoolean("fallback_usb_wipe_pending", false)) return null
+        val targetCode = prefs.getString("fallback_usb_wipe_target", UsbWipeTarget.APP_VAULT_ONLY.code)
+        val target = UsbWipeTarget.entries.firstOrNull { it.code == targetCode }
+            ?: UsbWipeTarget.APP_VAULT_ONLY
+        return PendingFallbackUsbWipe(
+            eventCode = prefs.getString("fallback_usb_wipe_event", "USB_DATA_CONNECTED") ?: "USB_DATA_CONNECTED",
+            detail = prefs.getString("fallback_usb_wipe_detail", "Pending USB-Connect Wipe") ?: "Pending USB-Connect Wipe",
+            triggerTimestampMillis = prefs.getLong("fallback_usb_wipe_ts", 0L),
+            deadlineMillis = prefs.getLong("fallback_usb_wipe_deadline", 0L),
+            target = target,
+            queuedDuringDirectBootOrBlocked = prefs.getBoolean("fallback_usb_wipe_direct_boot_or_blocked", false)
+        )
+    }
+
+    fun clearFallbackUsbWipe() {
+        directBootPrefs().edit()
+            .remove("fallback_usb_wipe_pending")
+            .remove("fallback_usb_wipe_event")
+            .remove("fallback_usb_wipe_detail")
+            .remove("fallback_usb_wipe_ts")
+            .remove("fallback_usb_wipe_deadline")
+            .remove("fallback_usb_wipe_target")
+            .remove("fallback_usb_wipe_direct_boot_or_blocked")
+            .apply()
     }
 
     /**
@@ -235,8 +362,7 @@ class DmsPreferencesRepository(private val context: Context) {
      * received during LOCKED_BOOT_COMPLETED before credential-encrypted storage is unlocked.
      */
     fun recordDirectBootEvent(eventCode: String, timestamp: Long = System.currentTimeMillis()) {
-        val deviceCtx = context.createDeviceProtectedStorageContext()
-        val prefs = deviceCtx.getSharedPreferences("dms_direct_boot", Context.MODE_PRIVATE)
+        val prefs = directBootPrefs()
         prefs.edit()
             .putString("pending_boot_event", eventCode)
             .putLong("pending_boot_ts", timestamp)
@@ -244,8 +370,7 @@ class DmsPreferencesRepository(private val context: Context) {
     }
 
     fun consumePendingDirectBootEvent(): Pair<String, Long>? {
-        val deviceCtx = context.createDeviceProtectedStorageContext()
-        val prefs = deviceCtx.getSharedPreferences("dms_direct_boot", Context.MODE_PRIVATE)
+        val prefs = directBootPrefs()
         val code = prefs.getString("pending_boot_event", null) ?: return null
         val ts = prefs.getLong("pending_boot_ts", 0L)
         prefs.edit().remove("pending_boot_event").remove("pending_boot_ts").apply()

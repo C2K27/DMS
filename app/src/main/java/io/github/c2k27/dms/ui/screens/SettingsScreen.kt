@@ -68,8 +68,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.c2k27.dms.BuildConfig
 import io.github.c2k27.dms.R
+import io.github.c2k27.dms.core.storage.BackupHealthStatus
 import io.github.c2k27.dms.core.storage.DmsPolicyConfig
 import io.github.c2k27.dms.core.storage.DuressActionMode
+import io.github.c2k27.dms.core.storage.UsbWipeTarget
 import io.github.c2k27.dms.ui.DmsUiState
 import io.github.c2k27.dms.ui.components.BadgeTone
 import io.github.c2k27.dms.ui.components.DmsCard
@@ -77,10 +79,12 @@ import io.github.c2k27.dms.ui.components.DmsDestructiveButton
 import io.github.c2k27.dms.ui.components.DmsDivider
 import io.github.c2k27.dms.ui.components.DmsFormatters
 import io.github.c2k27.dms.ui.components.DmsKeyValueRow
+import io.github.c2k27.dms.ui.components.DmsNoticeBanner
 import io.github.c2k27.dms.ui.components.DmsPrimaryButton
 import io.github.c2k27.dms.ui.components.DmsSecondaryButton
 import io.github.c2k27.dms.ui.components.DmsToggleRow
 import io.github.c2k27.dms.ui.components.StatusBadge
+import io.github.c2k27.dms.ui.components.UsbConnectWipeSection
 import io.github.c2k27.dms.ui.components.dmsTextFieldColors
 import io.github.c2k27.dms.ui.theme.DmsAmber
 import io.github.c2k27.dms.ui.theme.DmsBorderSubtle
@@ -110,6 +114,11 @@ fun SettingsScreen(
     onSetDuressLogoTapEnabled: (Boolean) -> Unit,
     onSetDuressShakeEnabled: (Boolean) -> Unit,
     onSetDuressDryRunActive: (Boolean) -> Unit,
+    onArmUsbConnectWipe: () -> Unit,
+    onDisarmUsbConnectWipe: () -> Unit,
+    onSetUsbWipeTarget: (UsbWipeTarget) -> Unit,
+    onSetUsbWipeGraceDelay: (Int) -> Unit,
+    onSetUsbWipeTrustedPortFilter: (Boolean) -> Unit,
     onOpenBackupScreen: () -> Unit,
     onOpenSimulationScreen: () -> Unit,
     onRefreshAssessment: () -> Unit,
@@ -128,6 +137,8 @@ fun SettingsScreen(
     var showDuressPinDialog by remember { mutableStateOf(false) }
     var duressPinInput by remember { mutableStateOf("") }
     var duressPinConfirm by remember { mutableStateOf("") }
+    var duressDialogMode by remember { mutableStateOf(state.policy.duressActionMode) }
+    var duressDialogSilentPhrase by remember { mutableStateOf("") }
     var showConfirmSilentEraseDialog by remember { mutableStateOf(false) }
     var silentEraseConfirmText by remember { mutableStateOf("") }
     var pendingArmGesture by remember { mutableStateOf<String?>(null) } // "logo" or "shake"
@@ -220,8 +231,14 @@ fun SettingsScreen(
             }
         }
 
-        // 2. Offline Backup & Restore Shortcut
+        // 2. Offline Backup & Health Check Shortcut
         item(key = "settings_backup") {
+            val health = state.policy.backupHealthStatus
+            val healthTone = when (health) {
+                BackupHealthStatus.HEALTHY -> BadgeTone.EMERALD
+                BackupHealthStatus.UNTESTED, BackupHealthStatus.NEEDS_BACKUP -> BadgeTone.AMBER
+                BackupHealthStatus.FAILED -> BadgeTone.CRIMSON
+            }
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -234,24 +251,39 @@ fun SettingsScreen(
                         Text("Offline Backup", style = MaterialTheme.typography.titleMedium, color = DmsTextPrimary)
                     }
                     StatusBadge(
-                        text = if (state.policy.isBackupRecent) "UP TO DATE" else "NOT RECENT",
-                        tone = if (state.policy.isBackupRecent) BadgeTone.EMERALD else BadgeTone.AMBER
+                        text = health.badgeLabel,
+                        tone = healthTone
                     )
                 }
 
                 DmsCard {
                     Text(
                         text = if (state.policy.lastBackupTimestamp > 0L) {
-                            "Last backup saved ${DmsFormatters.formatShortTimestamp(state.policy.lastBackupTimestamp)} (${state.policy.lastBackupFileCount} file(s))."
+                            "Last saved ${DmsFormatters.formatShortTimestamp(state.policy.lastBackupTimestamp)} (${state.policy.lastBackupFileCount} file(s))."
                         } else {
                             "Save an encrypted backup file to a USB drive or folder so you never lose access if your vault is wiped."
                         },
                         color = DmsTextSecondary,
                         style = MaterialTheme.typography.bodySmall
                     )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = if (state.policy.lastAnyBackupTestTimestamp > 0L) {
+                            val checkLabel = if (state.policy.lastBackupHealthPassed) "Verified" else "Check failed"
+                            "Last health test: $checkLabel ${DmsFormatters.formatShortTimestamp(state.policy.lastAnyBackupTestTimestamp)}"
+                        } else {
+                            "Last health test: Never tested"
+                        },
+                        color = if (state.policy.lastBackupHealthPassed && state.policy.lastAnyBackupTestTimestamp > 0L) {
+                            DmsEmerald
+                        } else {
+                            DmsAmber
+                        },
+                        style = MaterialTheme.typography.bodySmall
+                    )
                     Spacer(modifier = Modifier.height(12.dp))
                     DmsSecondaryButton(
-                        text = "Open Backup & Restore",
+                        text = "Open Backup & Health Check",
                         icon = Icons.Outlined.Backup,
                         onClick = onOpenBackupScreen,
                         testTag = "settings_open_backup_button",
@@ -266,6 +298,7 @@ fun SettingsScreen(
             val anyDuressArmed = state.policy.duressPinConfigured ||
                 state.policy.duressLogoTapGestureEnabled ||
                 state.policy.duressShakeGestureEnabled
+            val isDecoyMode = state.policy.duressActionMode == DuressActionMode.DECOY_EMPTY_VAULT
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -278,15 +311,23 @@ fun SettingsScreen(
                         Text("Duress & Stealth Wipe", style = MaterialTheme.typography.titleMedium, color = DmsTextPrimary)
                     }
                     StatusBadge(
-                        text = if (anyDuressArmed) "ARMED" else "OFF",
-                        tone = if (anyDuressArmed) BadgeTone.AMBER else BadgeTone.NEUTRAL
+                        text = when {
+                            state.policy.duressPinConfigured -> state.policy.duressActionMode.shortBadge
+                            anyDuressArmed -> "GESTURE ARMED"
+                            else -> "OFF"
+                        },
+                        tone = when {
+                            state.policy.duressPinConfigured && !isDecoyMode -> BadgeTone.CRIMSON
+                            anyDuressArmed -> BadgeTone.AMBER
+                            else -> BadgeTone.NEUTRAL
+                        }
                     )
                 }
 
                 DmsCard(
                     borderColor = if (state.policy.duressLogoTapGestureEnabled ||
                         state.policy.duressShakeGestureEnabled ||
-                        (state.policy.duressPinConfigured && state.policy.duressActionMode == DuressActionMode.SILENT_CRYPTOGRAPHIC_ERASE)
+                        (state.policy.duressPinConfigured && !isDecoyMode)
                     ) {
                         DmsCrimson.copy(alpha = 0.45f)
                     } else {
@@ -294,7 +335,7 @@ fun SettingsScreen(
                     }
                 ) {
                     Text(
-                        text = "Set a separate Duress PIN or opt-in stealth gesture to open an empty vault or silently wipe all keys, files, logs, alerts, and timers with zero warnings.",
+                        text = "Set a separate Duress PIN with two distinct outcomes: Decoy Vault (safe and reversible) or Silent Wipe (permanent and zero-trace).",
                         color = DmsTextSecondary,
                         style = MaterialTheme.typography.bodySmall
                     )
@@ -311,6 +352,8 @@ fun SettingsScreen(
                             onClick = {
                                 duressPinInput = ""
                                 duressPinConfirm = ""
+                                duressDialogMode = state.policy.duressActionMode
+                                duressDialogSilentPhrase = ""
                                 showDuressPinDialog = true
                             },
                             testTag = "settings_set_duress_pin_button",
@@ -326,41 +369,44 @@ fun SettingsScreen(
                     }
 
                     if (state.policy.duressPinConfigured) {
-                        Spacer(modifier = Modifier.height(10.dp))
-                        val isDecoy = state.policy.duressActionMode == DuressActionMode.DECOY_EMPTY_VAULT
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            DmsSecondaryButton(
-                                text = "Decoy Vault",
-                                accentTextColor = if (isDecoy) DmsEmerald else DmsTextSecondary,
-                                borderColor = if (isDecoy) DmsEmerald.copy(alpha = 0.55f) else DmsHairline,
-                                onClick = { onUpdateDuressMode(DuressActionMode.DECOY_EMPTY_VAULT) },
-                                testTag = "settings_duress_mode_decoy",
-                                modifier = Modifier.weight(1f)
-                            )
-                            DmsSecondaryButton(
-                                text = "Silent Wipe",
-                                accentTextColor = if (!isDecoy) DmsCrimson else DmsTextSecondary,
-                                borderColor = if (!isDecoy) DmsCrimson.copy(alpha = 0.55f) else DmsHairline,
-                                onClick = {
-                                    if (state.policy.duressActionMode != DuressActionMode.SILENT_CRYPTOGRAPHIC_ERASE) {
-                                        silentEraseConfirmText = ""
-                                        showConfirmSilentEraseDialog = true
-                                    }
-                                },
-                                testTag = "settings_duress_mode_erase",
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Text(
+                            text = "DURESS PIN OUTCOME",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = DmsTextMuted
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        DuressModeOptionCard(
+                            title = "Decoy Vault",
+                            badge = "SAFE & REVERSIBLE",
+                            description = DuressActionMode.DECOY_EMPTY_VAULT.summary,
+                            selected = isDecoyMode,
+                            accentColor = DmsEmerald,
+                            onClick = { onUpdateDuressMode(DuressActionMode.DECOY_EMPTY_VAULT) },
+                            testTag = "settings_duress_mode_decoy"
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        DuressModeOptionCard(
+                            title = "Silent Wipe",
+                            badge = "PERMANENT & ZERO-TRACE",
+                            description = DuressActionMode.SILENT_CRYPTOGRAPHIC_ERASE.summary,
+                            selected = !isDecoyMode,
+                            accentColor = DmsCrimson,
+                            onClick = {
+                                if (state.policy.duressActionMode != DuressActionMode.SILENT_CRYPTOGRAPHIC_ERASE) {
+                                    silentEraseConfirmText = ""
+                                    showConfirmSilentEraseDialog = true
+                                }
+                            },
+                            testTag = "settings_duress_mode_erase"
+                        )
                     }
 
                     DmsDivider()
 
                     DmsToggleRow(
                         title = "Lock-Logo 7-Tap Wipe",
-                        subtitle = "Rapidly tap the lock screen emblem 7 times in 2.5 seconds with zero visual cues to silently wipe and reset",
+                        subtitle = "While locked, rapidly tap the DMS emblem 7 times in 2.5 seconds with zero visual cues to silently wipe and reset",
                         checked = state.policy.duressLogoTapGestureEnabled,
                         onCheckedChange = { enable ->
                             if (enable) {
@@ -376,8 +422,8 @@ fun SettingsScreen(
                     DmsDivider()
 
                     DmsToggleRow(
-                        title = "Shake Phone to Wipe",
-                        subtitle = "Shake firmly 3 times in 1.2 seconds while DMS is open on screen (paused when phone is in pocket)",
+                        title = "Lock-Screen Shake + Tap Wipe",
+                        subtitle = "Only active while locked. Shake back and forth 4 times, then tap the lock emblem once within 5 seconds to execute. Drops, car bumps, and unlocked handling are ignored.",
                         checked = state.policy.duressShakeGestureEnabled,
                         onCheckedChange = { enable ->
                             if (enable) {
@@ -392,8 +438,18 @@ fun SettingsScreen(
 
                     Spacer(modifier = Modifier.height(10.dp))
 
+                    DmsNoticeBanner(
+                        icon = Icons.Outlined.Info,
+                        title = "ZERO-TRACE LOG TRADE-OFF",
+                        body = "Silent Wipe and stealth gestures erase the entire activity log with no wipe entry left behind. This maximizes plausible deniability, but it also hides tampering or accidental resets from you later.",
+                        tone = BadgeTone.AMBER,
+                        modifier = Modifier.testTag("settings_zero_trace_tradeoff_note")
+                    )
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
                     DmsSecondaryButton(
-                        text = "Practice Gestures (Safe Dry Run)",
+                        text = "Practice Gestures (Isolated Dry Run)",
                         icon = Icons.Outlined.Vibration,
                         onClick = { showDryRunDialog = true },
                         testTag = "settings_duress_dry_run_button",
@@ -401,6 +457,20 @@ fun SettingsScreen(
                     )
                 }
             }
+        }
+
+        // 3B. Opt-In USB-Connect Wipe Rule
+        item(key = "settings_usb_connect_wipe") {
+            UsbConnectWipeSection(
+                state = state,
+                tagPrefix = "settings",
+                onArmUsbConnectWipe = onArmUsbConnectWipe,
+                onDisarmUsbConnectWipe = onDisarmUsbConnectWipe,
+                onSetUsbWipeTarget = onSetUsbWipeTarget,
+                onSetUsbWipeGraceDelay = onSetUsbWipeGraceDelay,
+                onSetUsbWipeTrustedPortFilter = onSetUsbWipeTrustedPortFilter,
+                onRequestDeviceAdmin = onRequestDeviceAdmin
+            )
         }
 
         // 4. Collapsible Advanced Drawer (Closed by Default)
@@ -623,17 +693,21 @@ fun SettingsScreen(
         )
     }
 
-    // Dialog 2: Set Duress PIN
+    // Dialog 2: Set Duress PIN with Explicit Decoy Vault vs Silent Wipe Selection
     if (showDuressPinDialog) {
+        val dialogIsSilentWipe = duressDialogMode == DuressActionMode.SILENT_CRYPTOGRAPHIC_ERASE
+        val pinMatchValid = duressPinInput.length >= 6 && duressPinInput == duressPinConfirm
+        val phraseValid = !dialogIsSilentWipe || duressDialogSilentPhrase.trim() == "DURESS ERASE"
+
         AlertDialog(
             onDismissRequest = { showDuressPinDialog = false },
             containerColor = DmsSurfaceElevated,
             shape = RoundedCornerShape(16.dp),
             title = { Text("Set Duress PIN", style = MaterialTheme.typography.titleLarge, color = DmsTextPrimary) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "Choose a 6 to 16 digit PIN different from your main vault PIN.",
+                        text = "Choose a 6 to 16 digit PIN different from your primary PIN, then select what happens when it is entered.",
                         color = DmsTextSecondary,
                         style = MaterialTheme.typography.bodySmall
                     )
@@ -659,17 +733,58 @@ fun SettingsScreen(
                         colors = dmsTextFieldColors(focusedBorderColor = DmsAmber),
                         modifier = Modifier.fillMaxWidth()
                     )
+                    DuressModeOptionCard(
+                        title = "Decoy Vault",
+                        badge = "SAFE & REVERSIBLE",
+                        description = "Shows an empty decoy vault. Real files, keys, and logs stay untouched.",
+                        selected = !dialogIsSilentWipe,
+                        accentColor = DmsEmerald,
+                        onClick = { duressDialogMode = DuressActionMode.DECOY_EMPTY_VAULT },
+                        testTag = "duress_dialog_mode_decoy"
+                    )
+                    DuressModeOptionCard(
+                        title = "Silent Wipe",
+                        badge = "PERMANENT & ZERO-TRACE",
+                        description = "Destroys local keys, files, and activity logs, then opens an empty vault. Removes all wipe records (also hides tampering or accidental resets).",
+                        selected = dialogIsSilentWipe,
+                        accentColor = DmsCrimson,
+                        onClick = { duressDialogMode = DuressActionMode.SILENT_CRYPTOGRAPHIC_ERASE },
+                        testTag = "duress_dialog_mode_erase"
+                    )
+                    if (dialogIsSilentWipe) {
+                        OutlinedTextField(
+                            value = duressDialogSilentPhrase,
+                            onValueChange = { duressDialogSilentPhrase = it.uppercase() },
+                            label = { Text("Type DURESS ERASE to confirm", fontFamily = IbmPlexSansFontFamily) },
+                            singleLine = true,
+                            shape = RoundedCornerShape(10.dp),
+                            colors = dmsTextFieldColors(focusedBorderColor = DmsCrimson),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
                 }
             },
             confirmButton = {
-                DmsPrimaryButton(
-                    text = "Save Duress PIN",
-                    enabled = duressPinInput.length >= 6 && duressPinInput == duressPinConfirm,
-                    onClick = {
-                        onConfigureDuressPin(duressPinInput, state.policy.duressActionMode)
-                        showDuressPinDialog = false
-                    }
-                )
+                if (dialogIsSilentWipe) {
+                    DmsDestructiveButton(
+                        text = "Save Silent Wipe PIN",
+                        filled = true,
+                        enabled = pinMatchValid && phraseValid,
+                        onClick = {
+                            onConfigureDuressPin(duressPinInput, DuressActionMode.SILENT_CRYPTOGRAPHIC_ERASE)
+                            showDuressPinDialog = false
+                        }
+                    )
+                } else {
+                    DmsPrimaryButton(
+                        text = "Save Decoy Vault PIN",
+                        enabled = pinMatchValid,
+                        onClick = {
+                            onConfigureDuressPin(duressPinInput, DuressActionMode.DECOY_EMPTY_VAULT)
+                            showDuressPinDialog = false
+                        }
+                    )
+                }
             },
             dismissButton = {
                 TextButton(onClick = { showDuressPinDialog = false }) {
@@ -685,13 +800,19 @@ fun SettingsScreen(
             onDismissRequest = { showConfirmSilentEraseDialog = false },
             containerColor = DmsSurfaceElevated,
             shape = RoundedCornerShape(16.dp),
-            title = { Text("Arm Silent Wipe Mode?", color = DmsCrimson, style = MaterialTheme.typography.titleLarge) },
+            title = { Text("Switch Duress PIN to Silent Wipe?", color = DmsCrimson, style = MaterialTheme.typography.titleLarge) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
-                        text = "Entering your Duress PIN will permanently wipe all local encryption keys, vault files, activity logs, alerts, and timers, then open a clean empty vault with zero warnings.",
+                        text = "Unlike Decoy Vault (which keeps your real files safe), Silent Wipe permanently destroys all local encryption keys, vault files, activity logs, alerts, and timers, then opens a clean empty vault with zero warnings.",
                         color = DmsTextPrimary,
                         style = MaterialTheme.typography.bodySmall
+                    )
+                    DmsNoticeBanner(
+                        icon = Icons.Outlined.Info,
+                        title = "ZERO-TRACE LOG TRADE-OFF",
+                        body = "Because Silent Wipe erases all logs with no trace, you will not see a record later if someone tampered with your device or triggered a wipe accidentally.",
+                        tone = BadgeTone.AMBER
                     )
                     OutlinedTextField(
                         value = silentEraseConfirmText,
@@ -726,11 +847,11 @@ fun SettingsScreen(
     // Dialog 4: Arm Stealth Gesture Confirmation
     pendingArmGesture?.let { target ->
         ArmDuressGestureDialog(
-            gestureTitle = if (target == "logo") "Lock-Logo 7-Tap Wipe" else "Shake-to-Wipe",
+            gestureTitle = if (target == "logo") "Lock-Logo 7-Tap Wipe" else "Lock-Screen Shake + Tap Wipe",
             gestureExplanation = if (target == "logo") {
-                "Tapping the lock screen DMS emblem 7 times within 2.5 seconds will trigger an instant silent wipe with zero ripples or confirmation prompts."
+                "While the Vault is locked, tapping the DMS emblem 7 times within 2.5 seconds triggers an instant silent wipe with zero ripples or prompts."
             } else {
-                "Shaking your phone firmly 3 times within 1.2 seconds while DMS is open on screen will trigger an instant silent wipe with zero prompts."
+                "Only active while the Vault is locked. Shake back and forth 4 times, then tap the lock-screen DMS emblem once within 5 seconds as a second gate to execute. Drops, car bumps, and unlocked phone handling are ignored."
             },
             hasRecentBackup = state.policy.isBackupRecent,
             onDismiss = { pendingArmGesture = null },
@@ -826,6 +947,57 @@ fun SettingsScreen(
                     Text("Cancel", color = DmsTextSecondary, fontFamily = IbmPlexSansFontFamily)
                 }
             }
+        )
+    }
+}
+
+@Composable
+private fun DuressModeOptionCard(
+    title: String,
+    badge: String,
+    description: String,
+    selected: Boolean,
+    accentColor: Color,
+    onClick: () -> Unit,
+    testTag: String
+) {
+    val borderColor = if (selected) accentColor.copy(alpha = 0.65f) else DmsHairline
+    val bgColor = if (selected) accentColor.copy(alpha = 0.09f) else DmsSurfaceRecessed
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 48.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(bgColor)
+            .border(1.dp, borderColor, RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(12.dp)
+            .testTag(testTag),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                color = if (selected) accentColor else DmsTextPrimary
+            )
+            StatusBadge(
+                text = if (selected) "ACTIVE · $badge" else badge,
+                tone = when {
+                    selected && accentColor == DmsCrimson -> BadgeTone.CRIMSON
+                    selected -> BadgeTone.EMERALD
+                    else -> BadgeTone.NEUTRAL
+                }
+            )
+        }
+        Text(
+            text = description,
+            style = MaterialTheme.typography.bodySmall,
+            color = DmsTextSecondary
         )
     }
 }

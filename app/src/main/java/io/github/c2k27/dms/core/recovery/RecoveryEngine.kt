@@ -324,7 +324,7 @@ class RecoveryEngine(
     }
 
     suspend fun verifyBackupIntegrityFromUri(uri: Uri): BackupVerificationReport = withContext(Dispatchers.IO) {
-        try {
+        val report = try {
             val stream = context.contentResolver.openInputStream(uri)
                 ?: return@withContext BackupVerificationReport(
                     isValidFormat = false,
@@ -345,6 +345,23 @@ class RecoveryEngine(
                 message = "Integrity check error: ${e.message}"
             )
         }
+        val now = System.currentTimeMillis()
+        val passed = report.isValidFormat && report.sha256Matches
+        preferences.updatePolicy { cfg ->
+            cfg.copy(
+                lastBackupVerifiedTimestamp = now,
+                lastBackupVerifiedFileCount = if (passed) report.fileCount else cfg.lastBackupVerifiedFileCount,
+                lastBackupVerifiedFormatVersion = if (passed) report.formatVersion else cfg.lastBackupVerifiedFormatVersion,
+                lastBackupHealthPassed = passed
+            )
+        }
+        auditEngine.recordEvent(
+            eventCode = "BACKUP_HEALTH_CHECK",
+            riskLevel = if (passed) RiskLevel.LOW else RiskLevel.ELEVATED,
+            actionTaken = if (passed) "INTEGRITY_VERIFIED" else "INTEGRITY_FAILED",
+            detail = "FORMAT=V${report.formatVersion} · ITEMS=${report.fileCount}"
+        )
+        report
     }
 
     fun verifyBackupIntegrity(inputStream: InputStream): BackupVerificationReport {
@@ -371,14 +388,30 @@ class RecoveryEngine(
                     false, 0, 0L, "", "Unable to open selected .dmsvault file."
                 )
             val report = stream.use { runNonDestructiveRestoreTest(it, recoveryPassword) }
+            val now = System.currentTimeMillis()
             if (report.success) {
-                preferences.updatePolicy { it.copy(lastRestoreTestTimestamp = System.currentTimeMillis()) }
+                preferences.updatePolicy {
+                    it.copy(
+                        lastRestoreTestTimestamp = now,
+                        lastBackupVerifiedTimestamp = now,
+                        lastBackupVerifiedFileCount = report.verifiedFileCount,
+                        lastBackupVerifiedFormatVersion = report.formatVersion,
+                        lastBackupHealthPassed = true
+                    )
+                }
                 auditEngine.recordEvent(
                     eventCode = "BACKUP_RESTORE_TEST",
                     riskLevel = RiskLevel.LOW,
                     actionTaken = "NON_DESTRUCTIVE_VERIFIED",
                     detail = "FORMAT=V${report.formatVersion} · ITEMS=${report.verifiedFileCount} · BYTES=${report.verifiedTotalBytes}"
                 )
+            } else {
+                preferences.updatePolicy {
+                    it.copy(
+                        lastBackupVerifiedTimestamp = now,
+                        lastBackupHealthPassed = false
+                    )
+                }
             }
             report
         } catch (e: Exception) {

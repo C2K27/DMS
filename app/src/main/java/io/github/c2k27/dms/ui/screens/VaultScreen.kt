@@ -115,6 +115,7 @@ fun VaultScreen(
     onUnlockWithPin: (String) -> Unit,
     onRequestBiometricUnlock: () -> Unit,
     onStealthDuressLogoTriggered: () -> Unit,
+    onTryCompleteShakeSecondGate: () -> Boolean,
     onLockVault: () -> Unit,
     onImportUri: (Uri) -> Unit,
     onPrepareCameraCapture: () -> Pair<File, Uri>,
@@ -143,6 +144,7 @@ fun VaultScreen(
             onUnlockWithPin = onUnlockWithPin,
             onRequestBiometricUnlock = onRequestBiometricUnlock,
             onStealthDuressLogoTriggered = onStealthDuressLogoTriggered,
+            onTryCompleteShakeSecondGate = onTryCompleteShakeSecondGate,
             modifier = modifier
         )
         return
@@ -235,10 +237,12 @@ fun VaultScreen(
 
     val pinDone = state.policy.pinConfigured
     val hasItemDone = state.vaultItems.isNotEmpty()
-    val hasBackupDone = state.policy.lastBackupTimestamp > 0L
+    val hasBackupSaved = state.policy.lastBackupTimestamp > 0L
+    val hasBackupTested = state.policy.lastBackupHealthPassed && state.policy.lastAnyBackupTestTimestamp > 0L
+    val backupStepDone = hasBackupSaved && hasBackupTested
     val showQuickSetup = !state.policy.quickSetupDismissed &&
         !state.isDecoySession &&
-        !(pinDone && hasItemDone && hasBackupDone)
+        !(pinDone && hasItemDone && backupStepDone)
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -315,13 +319,14 @@ fun VaultScreen(
             }
         }
 
-        // Compact 3-Step Quick Setup Guide for new users
+        // Short 3-Step Quick Setup Guide
         if (showQuickSetup) {
             item(key = "vault_quick_setup") {
                 QuickSetupGuideCard(
                     pinDone = pinDone,
                     hasItemDone = hasItemDone,
-                    hasBackupDone = hasBackupDone,
+                    hasBackupSaved = hasBackupSaved,
+                    hasBackupTested = hasBackupTested,
                     onAddFile = { importLauncher.launch(arrayOf("*/*")) },
                     onOpenBackup = onOpenBackupScreen,
                     onDismiss = onDismissQuickSetup
@@ -737,31 +742,25 @@ fun VaultScreen(
 private fun QuickSetupGuideCard(
     pinDone: Boolean,
     hasItemDone: Boolean,
-    hasBackupDone: Boolean,
+    hasBackupSaved: Boolean,
+    hasBackupTested: Boolean,
     onAddFile: () -> Unit,
     onOpenBackup: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val completed = listOf(pinDone, hasItemDone, hasBackupDone).count { it }
+    val backupDone = hasBackupSaved && hasBackupTested
+    val completed = listOf(pinDone, hasItemDone, backupDone).count { it }
     DmsCard(activeFocus = true, modifier = Modifier.testTag("vault_quick_setup_card")) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "QUICK SETUP ($completed/3)",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = DmsEmerald
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = "Get protected in 3 quick steps",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = DmsTextPrimary
-                )
-            }
+            Text(
+                text = "Quick Setup ($completed/3)",
+                style = MaterialTheme.typography.titleMedium,
+                color = DmsTextPrimary
+            )
             TextButton(
                 onClick = onDismiss,
                 modifier = Modifier
@@ -769,7 +768,7 @@ private fun QuickSetupGuideCard(
                     .testTag("vault_quick_setup_dismiss")
             ) {
                 Text(
-                    text = "Dismiss",
+                    text = "Hide",
                     color = DmsTextSecondary,
                     fontFamily = IbmPlexSansFontFamily,
                     fontSize = 13.sp
@@ -777,28 +776,34 @@ private fun QuickSetupGuideCard(
             }
         }
 
-        Spacer(modifier = Modifier.height(8.dp))
-
         QuickSetupStepRow(
             done = pinDone,
-            title = "1. Create your vault PIN",
+            title = "1. Set vault PIN",
             actionLabel = null,
             onAction = null
         )
-        HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp), thickness = 0.75.dp, color = DmsHairline)
+        HorizontalDivider(thickness = 0.75.dp, color = DmsHairline)
         QuickSetupStepRow(
             done = hasItemDone,
-            title = "2. Add your first file or note",
-            actionLabel = if (!hasItemDone) "Add File" else null,
+            title = "2. Add a file or note",
+            actionLabel = if (!hasItemDone) "Add" else null,
             onAction = if (!hasItemDone) onAddFile else null,
             actionTag = "quick_setup_add_file"
         )
-        HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp), thickness = 0.75.dp, color = DmsHairline)
+        HorizontalDivider(thickness = 0.75.dp, color = DmsHairline)
         QuickSetupStepRow(
-            done = hasBackupDone,
-            title = "3. Save an offline backup",
-            actionLabel = if (!hasBackupDone) "Back Up" else null,
-            onAction = if (!hasBackupDone) onOpenBackup else null,
+            done = backupDone,
+            title = if (hasBackupSaved && !hasBackupTested) {
+                "3. Test your offline backup"
+            } else {
+                "3. Save & test offline backup"
+            },
+            actionLabel = when {
+                backupDone -> null
+                hasBackupSaved -> "Test"
+                else -> "Back Up"
+            },
+            onAction = if (!backupDone) onOpenBackup else null,
             actionTag = "quick_setup_open_backup"
         )
     }
@@ -862,6 +867,7 @@ private fun VaultAuthGate(
     onUnlockWithPin: (String) -> Unit,
     onRequestBiometricUnlock: () -> Unit,
     onStealthDuressLogoTriggered: () -> Unit,
+    onTryCompleteShakeSecondGate: () -> Boolean,
     modifier: Modifier = Modifier
 ) {
     var pinInput by remember { mutableStateOf("") }
@@ -881,7 +887,8 @@ private fun VaultAuthGate(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                // Stealth 7-tap duress target: 48dp accessible touch area, zero ripple or counter
+                // Stealth lock emblem: serves as 1-tap second gate after a locked-screen shake,
+                // or 7-tap stealth wipe target (48dp accessible touch area, zero ripple or counter).
                 Box(
                     modifier = Modifier
                         .size(48.dp)
@@ -889,6 +896,14 @@ private fun VaultAuthGate(
                             interactionSource = stealthInteractionSource,
                             indication = null
                         ) {
+                            if (state.isDuressGestureDryRunActive) return@clickable
+                            if (onTryCompleteShakeSecondGate()) {
+                                pinInput = ""
+                                confirmPinInput = ""
+                                localError = null
+                                stealthTapDetector.reset()
+                                return@clickable
+                            }
                             if (state.policy.duressLogoTapGestureEnabled &&
                                 stealthTapDetector.recordTap(SystemClock.elapsedRealtime())
                             ) {
@@ -926,6 +941,16 @@ private fun VaultAuthGate(
             }
 
             val lockoutActive = state.pinLockoutRemainingMs > 0L
+
+            if (state.policy.usbConnectWipeEnabled && state.usbWipeGraceRemainingMs > 0L) {
+                DmsNoticeBanner(
+                    icon = Icons.Filled.Warning,
+                    title = "USB ${state.policy.usbWipeTarget.shortBadge} IN ${DmsFormatters.formatCountdown(state.usbWipeGraceRemainingMs)}",
+                    body = "Enter your primary PIN or use biometrics before the countdown reaches zero to cancel this accidental USB wipe.",
+                    tone = BadgeTone.CRIMSON,
+                    modifier = Modifier.testTag("vault_usb_wipe_countdown_banner")
+                )
+            }
 
             if (state.pendingSharedItems.isNotEmpty()) {
                 DmsNoticeBanner(

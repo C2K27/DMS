@@ -61,8 +61,10 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.c2k27.dms.core.storage.BackupHealthStatus
 import io.github.c2k27.dms.core.storage.DmsPolicyConfig
 import io.github.c2k27.dms.core.storage.ProtectionStatus
+import io.github.c2k27.dms.core.storage.UsbWipeTarget
 import io.github.c2k27.dms.ui.DmsUiState
 import io.github.c2k27.dms.ui.components.BadgeTone
 import io.github.c2k27.dms.ui.components.DmsCard
@@ -76,6 +78,7 @@ import io.github.c2k27.dms.ui.components.DmsPrimaryButton
 import io.github.c2k27.dms.ui.components.DmsSecondaryButton
 import io.github.c2k27.dms.ui.components.DmsToggleRow
 import io.github.c2k27.dms.ui.components.StatusBadge
+import io.github.c2k27.dms.ui.components.UsbConnectWipeSection
 import io.github.c2k27.dms.ui.components.dmsTextFieldColors
 import io.github.c2k27.dms.ui.theme.DmsAmber
 import io.github.c2k27.dms.ui.theme.DmsCrimson
@@ -121,6 +124,12 @@ fun ProtectionScreen(
     onResetInactivityClock: () -> Unit,
     onPanicTapLevel1: () -> Unit,
     onPanicCryptographicErase: () -> Unit,
+    onArmUsbConnectWipe: () -> Unit,
+    onDisarmUsbConnectWipe: () -> Unit,
+    onSetUsbWipeTarget: (UsbWipeTarget) -> Unit,
+    onSetUsbWipeGraceDelay: (Int) -> Unit,
+    onSetUsbWipeTrustedPortFilter: (Boolean) -> Unit,
+    onRequestDeviceAdmin: () -> Unit,
     onOpenBackupScreen: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -662,8 +671,28 @@ fun ProtectionScreen(
             }
         }
 
-        // 5. Offline Backup Reminder Shortcut
+        // 4B. Opt-In USB-Connect Wipe Rule
+        item(key = "protection_usb_connect_wipe") {
+            UsbConnectWipeSection(
+                state = state,
+                tagPrefix = "protection",
+                onArmUsbConnectWipe = onArmUsbConnectWipe,
+                onDisarmUsbConnectWipe = onDisarmUsbConnectWipe,
+                onSetUsbWipeTarget = onSetUsbWipeTarget,
+                onSetUsbWipeGraceDelay = onSetUsbWipeGraceDelay,
+                onSetUsbWipeTrustedPortFilter = onSetUsbWipeTrustedPortFilter,
+                onRequestDeviceAdmin = onRequestDeviceAdmin
+            )
+        }
+
+        // 5. Offline Backup & Health Check Shortcut
         item(key = "protection_backup_shortcut") {
+            val health = state.policy.backupHealthStatus
+            val healthTone = when (health) {
+                BackupHealthStatus.HEALTHY -> BadgeTone.EMERALD
+                BackupHealthStatus.UNTESTED, BackupHealthStatus.NEEDS_BACKUP -> BadgeTone.AMBER
+                BackupHealthStatus.FAILED -> BadgeTone.CRIMSON
+            }
             DmsCard {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -679,9 +708,14 @@ fun ProtectionScreen(
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
                             text = if (state.policy.lastBackupTimestamp > 0L) {
-                                "Last saved ${DmsFormatters.formatShortTimestamp(state.policy.lastBackupTimestamp)}"
+                                val testedPart = if (state.policy.lastAnyBackupTestTimestamp > 0L) {
+                                    "Tested ${DmsFormatters.formatShortTimestamp(state.policy.lastAnyBackupTestTimestamp)}"
+                                } else {
+                                    "Not tested yet"
+                                }
+                                "Saved ${DmsFormatters.formatShortTimestamp(state.policy.lastBackupTimestamp)} · $testedPart"
                             } else {
-                                "No backup saved yet. Export one before arming Auto-Erase."
+                                "No backup saved yet. Export and verify one before arming Auto-Erase."
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = DmsTextSecondary
@@ -689,13 +723,13 @@ fun ProtectionScreen(
                     }
                     Spacer(modifier = Modifier.width(8.dp))
                     StatusBadge(
-                        text = if (state.policy.isBackupRecent) "UP TO DATE" else "RECOMMENDED",
-                        tone = if (state.policy.isBackupRecent) BadgeTone.EMERALD else BadgeTone.AMBER
+                        text = health.badgeLabel,
+                        tone = healthTone
                     )
                 }
                 Spacer(modifier = Modifier.height(12.dp))
                 DmsSecondaryButton(
-                    text = "Backup & Restore",
+                    text = "Backup & Health Check",
                     icon = Icons.Outlined.Backup,
                     onClick = onOpenBackupScreen,
                     testTag = "protection_open_backup_button",

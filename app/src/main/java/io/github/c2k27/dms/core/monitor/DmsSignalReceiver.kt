@@ -6,6 +6,8 @@ import android.content.Intent
 import android.hardware.usb.UsbManager
 import android.os.UserManager
 import io.github.c2k27.dms.DmsApplication
+import io.github.c2k27.dms.core.protection.PendingFallbackUsbWipe
+import io.github.c2k27.dms.core.protection.UsbWipePolicyEvaluator
 import io.github.c2k27.dms.core.risk.SignalEvent
 import io.github.c2k27.dms.core.risk.SignalType
 import io.github.c2k27.dms.core.storage.DmsPreferencesRepository
@@ -16,6 +18,7 @@ import kotlinx.coroutines.launch
 /**
  * Direct Boot-aware BroadcastReceiver capturing offline system signals without Wi-Fi or mobile data:
  * - LOCKED_BOOT_COMPLETED / BOOT_COMPLETED (unexpected restarts)
+ * - USER_PRESENT (wake/unlock fallback wipe queue drain)
  * - ACTION_AIRPLANE_MODE_CHANGED
  * - ACTION_POWER_CONNECTED / DISCONNECTED (distinguishing wall charging vs USB host)
  * - USB_DEVICE_ATTACHED / DETACHED
@@ -28,10 +31,13 @@ class DmsSignalReceiver : BroadcastReceiver() {
         val isUserUnlocked = userManager?.isUserUnlocked ?: true
 
         // During Direct Boot (before first unlock), credential-encrypted storage is locked;
-        // store boot restart marker in Device Protected Storage for evaluation upon unlock.
+        // persist markers and armed USB-Connect Wipe fallback entries in Device Protected Storage.
         if (action == Intent.ACTION_LOCKED_BOOT_COMPLETED || !isUserUnlocked) {
-            DmsPreferencesRepository(context.applicationContext)
-                .recordDirectBootEvent(SignalType.UNEXPECTED_RESTART.code)
+            val directBootRepo = DmsPreferencesRepository(context.applicationContext)
+            if (action == Intent.ACTION_LOCKED_BOOT_COMPLETED) {
+                directBootRepo.recordDirectBootEvent(SignalType.UNEXPECTED_RESTART.code)
+            }
+            handleDirectBootUsbAttachIfArmed(context.applicationContext, action, directBootRepo)
             return
         }
 
@@ -42,6 +48,7 @@ class DmsSignalReceiver : BroadcastReceiver() {
             try {
                 when (action) {
                     Intent.ACTION_BOOT_COMPLETED -> {
+                        app.monitoringCoordinator.drainFallbackAndGraceQueue()
                         app.monitoringCoordinator.handleLiveSignal(
                             SignalEvent(
                                 type = SignalType.UNEXPECTED_RESTART,
@@ -49,6 +56,10 @@ class DmsSignalReceiver : BroadcastReceiver() {
                             )
                         )
                         SecurityMonitorWorker.schedulePeriodic(context)
+                    }
+
+                    Intent.ACTION_USER_PRESENT -> {
+                        app.monitoringCoordinator.drainFallbackAndGraceQueue()
                     }
 
                     Intent.ACTION_AIRPLANE_MODE_CHANGED -> {
@@ -113,7 +124,7 @@ class DmsSignalReceiver : BroadcastReceiver() {
                             }
                             allBenignAudioOrTrusted -> {
                                 // Normal audio-only USB-C headphones or user-allowlisted hardware:
-                                // intentionally do not trigger false-positive USB data lockdowns.
+                                // intentionally do not trigger false-positive USB data lockdowns or wipes.
                             }
                             else -> {
                                 app.monitoringCoordinator.handleLiveSignal(
@@ -130,5 +141,35 @@ class DmsSignalReceiver : BroadcastReceiver() {
                 pendingResult.finish()
             }
         }
+    }
+
+    private fun handleDirectBootUsbAttachIfArmed(
+        context: Context,
+        action: String,
+        repo: DmsPreferencesRepository
+    ) {
+        val snapshot = repo.getDirectBootUsbWipeConfig()
+        if (!snapshot.armed) return
+
+        val signalType = when (action) {
+            UsbManager.ACTION_USB_DEVICE_ATTACHED -> SignalType.USB_DATA_CONNECTED
+            Intent.ACTION_POWER_CONNECTED -> MonitoringCoordinator.classifyPowerConnection(context)
+            else -> return
+        }
+        if (!UsbWipePolicyEvaluator.isQualifyingUsbSignal(signalType, snapshot.trustedPortFilterEnabled)) {
+            return
+        }
+
+        val now = System.currentTimeMillis()
+        repo.enqueueFallbackUsbWipe(
+            PendingFallbackUsbWipe(
+                eventCode = signalType.code,
+                detail = "Direct Boot USB attach queued prior to unlock ($action)",
+                triggerTimestampMillis = now,
+                deadlineMillis = now + (snapshot.graceDelaySeconds * 1000L),
+                target = snapshot.target,
+                queuedDuringDirectBootOrBlocked = true
+            )
+        )
     }
 }

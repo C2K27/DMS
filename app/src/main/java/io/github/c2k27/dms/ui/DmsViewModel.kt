@@ -18,6 +18,7 @@ import io.github.c2k27.dms.core.monitor.UsbHidGuard
 import io.github.c2k27.dms.core.monitor.UsbHidThreatClass
 import io.github.c2k27.dms.core.policy.PolicyAction
 import io.github.c2k27.dms.core.protection.DeviceWipeResult
+import io.github.c2k27.dms.core.protection.UsbGraceCancelOutcome
 import io.github.c2k27.dms.core.recovery.BackupVerificationReport
 import io.github.c2k27.dms.core.recovery.GeneratedRecoveryKey
 import io.github.c2k27.dms.core.recovery.RestoreTestReport
@@ -29,9 +30,12 @@ import io.github.c2k27.dms.core.storage.DuressActionMode
 import io.github.c2k27.dms.core.storage.PinLockoutPolicy
 import io.github.c2k27.dms.core.storage.ProtectiveResponse
 import io.github.c2k27.dms.core.storage.RiskLevel
+import io.github.c2k27.dms.core.storage.UsbWipeTarget
 import io.github.c2k27.dms.core.storage.VaultCategoryFilter
 import io.github.c2k27.dms.core.storage.VaultItem
+import io.github.c2k27.dms.core.storage.VaultSessionMode
 import io.github.c2k27.dms.ui.screens.ActiveVaultViewer
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -57,7 +61,7 @@ data class DmsUiState(
     val securityChecks: List<SecurityCheckItem> = emptyList(),
     val nowMillis: Long = System.currentTimeMillis(),
     val sessionActive: Boolean = false,
-    val isDecoySession: Boolean = false,
+    val vaultSessionMode: VaultSessionMode = VaultSessionMode.LOCKED,
     val sessionId: String? = null,
     val keyBackingType: KeyBackingType = KeyBackingType.TEE,
     val biometricStatus: BiometricStatus = BiometricStatus.UNAVAILABLE,
@@ -78,9 +82,26 @@ data class DmsUiState(
     val pendingSharedItems: List<PendingShareItem> = emptyList(),
     val connectedHardwareDevices: List<ConnectedHardwareDevice> = emptyList(),
     val isDuressGestureDryRunActive: Boolean = false,
+    val shakeSecondGateExpiresAtMillis: Long = 0L,
     val stealthOpenVaultNonce: Long = 0L,
+    val hasPendingFallbackUsbWipe: Boolean = false,
     val isBusy: Boolean = false
 ) {
+    val isDecoySession: Boolean
+        get() = vaultSessionMode == VaultSessionMode.DECOY_VAULT
+
+    val isShakeSecondGateArmed: Boolean
+        get() = !sessionActive &&
+            !isDuressGestureDryRunActive &&
+            policy.duressShakeGestureEnabled &&
+            shakeSecondGateExpiresAtMillis > nowMillis
+
+    val usbWipeGraceRemainingMs: Long
+        get() {
+            if (!policy.usbConnectWipeEnabled || policy.usbWipePendingDeadlineMillis <= 0L) return 0L
+            return (policy.usbWipePendingDeadlineMillis - nowMillis).coerceAtLeast(0L)
+        }
+
     val availableVaultFolders: List<String>
         get() = vaultItems.map { it.folder }.filter { it.isNotBlank() }.distinct().sorted()
     val pinLockoutRemainingMs: Long
@@ -121,7 +142,7 @@ class DmsViewModel(application: Application) : AndroidViewModel(application) {
     private val statusMessageFlow = MutableStateFlow<String?>(null)
     private val previewUriFlow = MutableStateFlow<Pair<Uri, String>?>(null)
     private val busyFlow = MutableStateFlow(false)
-    private val decoySessionFlow = MutableStateFlow(false)
+    private val sessionModeFlow = MutableStateFlow(VaultSessionMode.LOCKED)
     private val activeViewerFlow = MutableStateFlow<ActiveVaultViewer>(ActiveVaultViewer.Closed)
     private val vaultSearchQueryFlow = MutableStateFlow("")
     private val vaultCategoryFilterFlow = MutableStateFlow(VaultCategoryFilter.ALL)
@@ -129,8 +150,10 @@ class DmsViewModel(application: Application) : AndroidViewModel(application) {
     private val pendingSharedItemsFlow = MutableStateFlow<List<PendingShareItem>>(emptyList())
     private val connectedHardwareFlow = MutableStateFlow<List<ConnectedHardwareDevice>>(emptyList())
     private val duressDryRunActiveFlow = MutableStateFlow(false)
+    private val shakeSecondGateExpiresAtFlow = MutableStateFlow(0L)
     private val stealthOpenVaultNonceFlow = MutableStateFlow(0L)
     private val stealthWipeInProgress = AtomicBoolean(false)
+    private var shakeSecondGateTimeoutJob: Job? = null
 
     private val auxiliaryFlow = combine(
         securityChecksFlow,
@@ -143,21 +166,22 @@ class DmsViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private val vaultUiFlow = combine(
-        decoySessionFlow,
+        sessionModeFlow,
         activeViewerFlow,
         vaultSearchQueryFlow,
         combine(vaultCategoryFilterFlow, vaultFolderFilterFlow) { cat, folder -> cat to folder },
         pendingSharedItemsFlow
-    ) { decoy, viewer, query, (category, folder), pendingShares ->
-        VaultUiSnapshot(decoy, viewer, query, category, folder, pendingShares)
+    ) { sessionMode, viewer, query, (category, folder), pendingShares ->
+        VaultUiSnapshot(sessionMode, viewer, query, category, folder, pendingShares)
     }
 
     private val hardwareAndDuressFlow = combine(
         connectedHardwareFlow,
         duressDryRunActiveFlow,
+        shakeSecondGateExpiresAtFlow,
         stealthOpenVaultNonceFlow
-    ) { hw, dryRun, stealthNonce ->
-        Triple(hw, dryRun, stealthNonce)
+    ) { hw, dryRun, shakeGateExpires, stealthNonce ->
+        HardwareDuressSnapshot(hw, dryRun, shakeGateExpires, stealthNonce)
     }
 
     private val transientFlow = combine(
@@ -167,7 +191,17 @@ class DmsViewModel(application: Application) : AndroidViewModel(application) {
         busyFlow,
         combine(vaultUiFlow, hardwareAndDuressFlow) { v, hd -> v to hd }
     ) { now, msg, preview, busy, (vaultUi, hd) ->
-        TransientSnapshot(now, msg, preview, busy, vaultUi, hd.first, hd.second, hd.third)
+        TransientSnapshot(
+            now = now,
+            statusMessage = msg,
+            previewUri = preview,
+            isBusy = busy,
+            vaultUi = vaultUi,
+            connectedHardware = hd.connectedHardware,
+            isDuressGestureDryRunActive = hd.isDuressGestureDryRunActive,
+            shakeSecondGateExpiresAtMillis = hd.shakeSecondGateExpiresAtMillis,
+            stealthOpenVaultNonce = hd.stealthOpenVaultNonce
+        )
     }
 
     val uiState: StateFlow<DmsUiState> = combine(
@@ -177,9 +211,15 @@ class DmsViewModel(application: Application) : AndroidViewModel(application) {
         auxiliaryFlow,
         transientFlow
     ) { policy, entities, audits, aux, tr ->
-        val isDecoy = tr.vaultUi.isDecoySession
         val realUnlocked = app.cryptoEngine.isSessionActive() && !policy.isVaultLocked
-        val effectiveUnlocked = isDecoy || realUnlocked
+        val effectiveSessionMode = when {
+            tr.vaultUi.sessionMode == VaultSessionMode.DECOY_VAULT -> VaultSessionMode.DECOY_VAULT
+            realUnlocked && tr.vaultUi.sessionMode == VaultSessionMode.POST_SILENT_WIPE -> VaultSessionMode.POST_SILENT_WIPE
+            realUnlocked -> VaultSessionMode.PRIMARY_UNLOCKED
+            else -> VaultSessionMode.LOCKED
+        }
+        val isDecoy = effectiveSessionMode == VaultSessionMode.DECOY_VAULT
+        val effectiveUnlocked = effectiveSessionMode != VaultSessionMode.LOCKED
         val decryptedItems = if (realUnlocked && !isDecoy) {
             entities.map { app.vaultRepository.decryptMetadata(it) }
         } else {
@@ -193,7 +233,7 @@ class DmsViewModel(application: Application) : AndroidViewModel(application) {
             securityChecks = aux.checks,
             nowMillis = tr.now,
             sessionActive = effectiveUnlocked,
-            isDecoySession = isDecoy,
+            vaultSessionMode = effectiveSessionMode,
             sessionId = if (isDecoy) "DECOY" else app.cryptoEngine.currentSessionId(),
             keyBackingType = app.cryptoEngine.getKeyBackingType(),
             biometricStatus = BiometricAuthHelper.checkStatus(app),
@@ -214,7 +254,9 @@ class DmsViewModel(application: Application) : AndroidViewModel(application) {
             pendingSharedItems = tr.vaultUi.pendingSharedItems,
             connectedHardwareDevices = tr.connectedHardware,
             isDuressGestureDryRunActive = tr.isDuressGestureDryRunActive,
+            shakeSecondGateExpiresAtMillis = tr.shakeSecondGateExpiresAtMillis,
             stealthOpenVaultNonce = tr.stealthOpenVaultNonce,
+            hasPendingFallbackUsbWipe = app.monitoringCoordinator.hasActiveUsbWipeGraceOrQueue(),
             isBusy = tr.isBusy
         )
     }.stateIn(
@@ -233,12 +275,91 @@ class DmsViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             var tickCount = 0
             while (isActive) {
-                nowTicker.value = System.currentTimeMillis()
+                val now = System.currentTimeMillis()
+                nowTicker.value = now
+                if (app.monitoringCoordinator.hasActiveUsbWipeGraceOrQueue() ||
+                    uiState.value.policy.usbWipePendingDeadlineMillis > 0L
+                ) {
+                    app.monitoringCoordinator.drainFallbackAndGraceQueue(now)
+                }
                 if (tickCount % 15 == 0) {
-                    app.monitoringCoordinator.evaluateTimersOffline(nowTicker.value)
+                    app.monitoringCoordinator.evaluateTimersOffline(now)
                 }
                 tickCount++
                 delay(1_000L)
+            }
+        }
+    }
+
+    fun onAppResumed() {
+        viewModelScope.launch {
+            app.monitoringCoordinator.drainFallbackAndGraceQueue(System.currentTimeMillis())
+            refreshSecurityAssessment()
+        }
+    }
+
+    fun armUsbConnectWipe() {
+        viewModelScope.launch {
+            app.preferences.updatePolicy { cfg ->
+                cfg.copy(
+                    usbConnectWipeEnabled = true,
+                    usbWipePendingDeadlineMillis = 0L,
+                    usbWipePendingReason = ""
+                )
+            }
+            val updated = app.preferences.getPolicySnapshot()
+            if (updated.monitoringServiceEnabled) {
+                DmsMonitoringService.start(app)
+            }
+            app.auditEngine.recordEvent(
+                eventCode = "USB_WIPE_CONFIG",
+                riskLevel = RiskLevel.LOW,
+                actionTaken = "USB_WIPE_ARMED",
+                detail = "USB-Connect Wipe armed (target=${updated.usbWipeTarget.code}, grace=${updated.usbWipeGraceDelaySeconds}s, filter=${updated.usbWipeTrustedPortFilterEnabled})."
+            )
+            statusMessageFlow.value = "USB-Connect Wipe is now armed (${updated.usbWipeTarget.shortBadge}, ${updated.usbWipeGraceDelaySeconds}s delay)."
+        }
+    }
+
+    fun disarmUsbConnectWipe() {
+        viewModelScope.launch {
+            app.monitoringCoordinator.disarmUsbConnectWipe()
+            app.auditEngine.recordEvent(
+                eventCode = "USB_WIPE_CONFIG",
+                riskLevel = RiskLevel.LOW,
+                actionTaken = "USB_WIPE_DISARMED",
+                detail = "USB-Connect Wipe disarmed and any pending fallback queue cleared."
+            )
+            statusMessageFlow.value = "USB-Connect Wipe turned off."
+        }
+    }
+
+    fun setUsbWipeTarget(target: UsbWipeTarget) {
+        viewModelScope.launch {
+            app.preferences.updatePolicy { it.copy(usbWipeTarget = target) }
+            statusMessageFlow.value = "USB wipe target set to ${target.label}."
+        }
+    }
+
+    fun setUsbWipeGraceDelay(seconds: Int) {
+        val clamped = seconds.coerceIn(0, 30)
+        viewModelScope.launch {
+            app.preferences.updatePolicy { it.copy(usbWipeGraceDelaySeconds = clamped) }
+            statusMessageFlow.value = if (clamped == 0) {
+                "USB grace delay set to 0s (immediate wipe)."
+            } else {
+                "USB grace delay set to ${clamped}s."
+            }
+        }
+    }
+
+    fun setUsbWipeTrustedPortFilter(enabled: Boolean) {
+        viewModelScope.launch {
+            app.preferences.updatePolicy { it.copy(usbWipeTrustedPortFilterEnabled = enabled) }
+            statusMessageFlow.value = if (enabled) {
+                "Trusted Port & Charger Filter enabled."
+            } else {
+                "Trusted Port & Charger Filter disabled (strict mode)."
             }
         }
     }
@@ -259,6 +380,7 @@ class DmsViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setDuressGestureDryRunActive(active: Boolean) {
         duressDryRunActiveFlow.value = active
+        clearShakeSecondGate()
     }
 
     fun setDuressLogoTapGestureEnabled(enabled: Boolean) {
@@ -279,16 +401,19 @@ class DmsViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setDuressShakeGestureEnabled(enabled: Boolean) {
+        if (!enabled) {
+            clearShakeSecondGate()
+        }
         viewModelScope.launch {
             app.preferences.updatePolicy { it.copy(duressShakeGestureEnabled = enabled) }
             app.auditEngine.recordEvent(
                 eventCode = "DURESS_GESTURE_CONFIG",
                 riskLevel = RiskLevel.LOW,
                 actionTaken = if (enabled) "SHAKE_ARMED" else "SHAKE_DISARMED",
-                detail = "Foreground shake-to-wipe gesture ${if (enabled) "enabled" else "disabled"}."
+                detail = "Lock-screen hardened shake-to-wipe gesture ${if (enabled) "enabled" else "disabled"}."
             )
             statusMessageFlow.value = if (enabled) {
-                "Shake-to-wipe gesture is now armed."
+                "Lock-screen shake-to-wipe is now armed (requires second-gate emblem tap)."
             } else {
                 "Shake-to-wipe gesture turned off."
             }
@@ -296,12 +421,67 @@ class DmsViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /**
+     * Step 1 of the hardened 2-gate shake-to-wipe flow:
+     * Only arms when the Vault is locked, shake-to-wipe is enabled, and Dry-Run is NOT active.
+     * Opens a quiet 5-second second-gate window that expires silently unless confirmed by tapping
+     * the lock-screen DMS emblem.
+     */
+    fun armShakeSecondGate() {
+        val current = uiState.value
+        if (duressDryRunActiveFlow.value ||
+            !current.policy.duressShakeGestureEnabled ||
+            current.sessionActive
+        ) {
+            return
+        }
+        val expiresAt = System.currentTimeMillis() + SHAKE_SECOND_GATE_WINDOW_MS
+        shakeSecondGateExpiresAtFlow.value = expiresAt
+        shakeSecondGateTimeoutJob?.cancel()
+        shakeSecondGateTimeoutJob = viewModelScope.launch {
+            delay(SHAKE_SECOND_GATE_WINDOW_MS)
+            if (shakeSecondGateExpiresAtFlow.value == expiresAt) {
+                shakeSecondGateExpiresAtFlow.value = 0L
+            }
+        }
+    }
+
+    /**
+     * Step 2 of the hardened 2-gate shake-to-wipe flow:
+     * Executes the stealth wipe only if the second gate is currently armed and Dry-Run is inactive.
+     * Returns true if the second gate consumed the tap and started the wipe.
+     */
+    fun tryCompleteShakeSecondGate(): Boolean {
+        if (duressDryRunActiveFlow.value) return false
+        val current = uiState.value
+        if (current.sessionActive || !current.policy.duressShakeGestureEnabled) {
+            clearShakeSecondGate()
+            return false
+        }
+        val now = System.currentTimeMillis()
+        if (shakeSecondGateExpiresAtFlow.value > now) {
+            clearShakeSecondGate()
+            triggerStealthDuressWipe()
+            return true
+        }
+        return false
+    }
+
+    fun clearShakeSecondGate() {
+        shakeSecondGateTimeoutJob?.cancel()
+        shakeSecondGateTimeoutJob = null
+        shakeSecondGateExpiresAtFlow.value = 0L
+    }
+
+    /**
      * Zero-trace stealth duress wipe and clean Dead Man's Switch reset.
      * Clears all keys, files, logs, alerts, and volatile state, preserves the user's primary PIN,
      * and quietly opens an empty vault with zero warnings or snackbars.
+     * Strictly blocked while Dry-Run practice mode is active.
      */
     fun triggerStealthDuressWipe() {
+        if (duressDryRunActiveFlow.value) return
         if (!stealthWipeInProgress.compareAndSet(false, true)) return
+        clearShakeSecondGate()
         viewModelScope.launch {
             try {
                 executeStealthDuressWipeInternal()
@@ -313,6 +493,7 @@ class DmsViewModel(application: Application) : AndroidViewModel(application) {
 
     private suspend fun executeStealthDuressWipeInternal() {
         closeSecureViewer()
+        clearShakeSecondGate()
         vaultSearchQueryFlow.value = ""
         vaultCategoryFilterFlow.value = VaultCategoryFilter.ALL
         vaultFolderFilterFlow.value = null
@@ -323,7 +504,7 @@ class DmsViewModel(application: Application) : AndroidViewModel(application) {
         restoreTestReportFlow.value = null
         recoveryKeyFlow.value = null
         simulationResultsFlow.value = emptyList()
-        decoySessionFlow.value = false
+        sessionModeFlow.value = VaultSessionMode.POST_SILENT_WIPE
 
         app.protectionEngine.executeStealthDuressWipeAndReset(
             riskEngine = app.riskEngine,
@@ -382,7 +563,7 @@ class DmsViewModel(application: Application) : AndroidViewModel(application) {
             }
             if (policy.badUsbAutoLockEnabled) {
                 closeSecureViewer()
-                decoySessionFlow.value = false
+                sessionModeFlow.value = VaultSessionMode.LOCKED
             }
             app.monitoringCoordinator.handleLiveSignal(
                 SignalEvent(
@@ -404,7 +585,7 @@ class DmsViewModel(application: Application) : AndroidViewModel(application) {
             if (!policy.badUsbGuardEnabled) return@launch
             if (policy.badUsbAutoLockEnabled) {
                 closeSecureViewer()
-                decoySessionFlow.value = false
+                sessionModeFlow.value = VaultSessionMode.LOCKED
             }
             app.monitoringCoordinator.handleLiveSignal(
                 SignalEvent(
@@ -442,7 +623,8 @@ class DmsViewModel(application: Application) : AndroidViewModel(application) {
             }
             val credential = app.cryptoEngine.hashPin(newPin)
             val now = System.currentTimeMillis()
-            decoySessionFlow.value = false
+            clearShakeSecondGate()
+            sessionModeFlow.value = VaultSessionMode.PRIMARY_UNLOCKED
             app.cryptoEngine.startAuthenticatedSession()
             app.preferences.updatePolicy { cfg ->
                 cfg.copy(
@@ -559,7 +741,7 @@ class DmsViewModel(application: Application) : AndroidViewModel(application) {
             } else if (cfg.duressPinConfigured &&
                 app.cryptoEngine.verifyPin(pin, cfg.duressPinSaltBase64, cfg.duressPinHashBase64)
             ) {
-                // Coercion-safe silent handling: zero snackbars, zero red alerts.
+                // Coercion-safe silent handling with strictly separate Decoy Vault vs Silent Wipe flows.
                 if (cfg.duressActionMode == DuressActionMode.SILENT_CRYPTOGRAPHIC_ERASE) {
                     if (stealthWipeInProgress.compareAndSet(false, true)) {
                         try {
@@ -569,10 +751,7 @@ class DmsViewModel(application: Application) : AndroidViewModel(application) {
                         }
                     }
                 } else {
-                    closeSecureViewer()
-                    app.cryptoEngine.clearSessionKeys()
-                    statusMessageFlow.value = null
-                    decoySessionFlow.value = true
+                    enterDecoyVaultSession()
                 }
             } else {
                 val nextFails = cfg.failedAuthCount + 1
@@ -621,9 +800,31 @@ class DmsViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun enterDecoyVaultSession() {
+        closeSecureViewer()
+        clearShakeSecondGate()
+        vaultSearchQueryFlow.value = ""
+        vaultCategoryFilterFlow.value = VaultCategoryFilter.ALL
+        vaultFolderFilterFlow.value = null
+        pendingSharedItemsFlow.value = emptyList()
+        app.cryptoEngine.clearSessionKeys()
+        statusMessageFlow.value = null
+        sessionModeFlow.value = VaultSessionMode.DECOY_VAULT
+    }
+
     private suspend fun onAuthenticationSucceeded(method: String) {
         val now = System.currentTimeMillis()
-        decoySessionFlow.value = false
+        clearShakeSecondGate()
+
+        val usbCancelOutcome = app.monitoringCoordinator.cancelPendingUsbWipeOnOwnerAuth(now)
+        if (usbCancelOutcome == UsbGraceCancelOutcome.EXPIRED_WIPE_EXECUTED) {
+            closeSecureViewer()
+            sessionModeFlow.value = VaultSessionMode.LOCKED
+            statusMessageFlow.value = null
+            return
+        }
+
+        sessionModeFlow.value = VaultSessionMode.PRIMARY_UNLOCKED
         app.cryptoEngine.startAuthenticatedSession()
         app.preferences.updatePolicy { cfg ->
             cfg.copy(
@@ -643,14 +844,19 @@ class DmsViewModel(application: Application) : AndroidViewModel(application) {
             actionTaken = "SESSION_ESTABLISHED",
             detail = "METHOD=$method"
         )
-        statusMessageFlow.value = "Vault unlocked ($method)."
+        statusMessageFlow.value = if (usbCancelOutcome == UsbGraceCancelOutcome.CANCELLED_BY_OWNER) {
+            "Vault unlocked ($method). Pending USB wipe cancelled."
+        } else {
+            "Vault unlocked ($method)."
+        }
     }
 
     fun lockVaultNow(reason: String = "MANUAL_LOCK") {
         closeSecureViewer()
+        clearShakeSecondGate()
         vaultFolderFilterFlow.value = null
-        val wasDecoy = decoySessionFlow.value
-        decoySessionFlow.value = false
+        val wasDecoy = sessionModeFlow.value == VaultSessionMode.DECOY_VAULT
+        sessionModeFlow.value = VaultSessionMode.LOCKED
         if (wasDecoy) {
             statusMessageFlow.value = "Vault locked."
             return
@@ -674,8 +880,9 @@ class DmsViewModel(application: Application) : AndroidViewModel(application) {
 
     fun onAppBackgrounded() {
         closeSecureViewer()
-        if (decoySessionFlow.value) {
-            decoySessionFlow.value = false
+        clearShakeSecondGate()
+        if (sessionModeFlow.value == VaultSessionMode.DECOY_VAULT) {
+            sessionModeFlow.value = VaultSessionMode.LOCKED
         }
     }
 
@@ -759,7 +966,7 @@ class DmsViewModel(application: Application) : AndroidViewModel(application) {
         newFolder: String,
         newTags: List<String>
     ) {
-        if (decoySessionFlow.value) {
+        if (sessionModeFlow.value == VaultSessionMode.DECOY_VAULT) {
             statusMessageFlow.value = "Session is read-only."
             return
         }
@@ -785,7 +992,7 @@ class DmsViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun rotateVaultMasterKey() {
-        if (decoySessionFlow.value || !app.cryptoEngine.isSessionActive()) {
+        if (sessionModeFlow.value == VaultSessionMode.DECOY_VAULT || !app.cryptoEngine.isSessionActive()) {
             statusMessageFlow.value = "Unlock the Vault tab before rotating the Master Key."
             return
         }
@@ -814,7 +1021,7 @@ class DmsViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun openNewNoteEditor() {
-        if (decoySessionFlow.value) {
+        if (sessionModeFlow.value == VaultSessionMode.DECOY_VAULT) {
             statusMessageFlow.value = "Session is read-only."
             return
         }
@@ -837,7 +1044,7 @@ class DmsViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun saveEncryptedNote(existingItem: VaultItem?, title: String, body: String) {
-        if (decoySessionFlow.value) {
+        if (sessionModeFlow.value == VaultSessionMode.DECOY_VAULT) {
             closeSecureViewer()
             return
         }
@@ -932,7 +1139,7 @@ class DmsViewModel(application: Application) : AndroidViewModel(application) {
             statusMessageFlow.value = "Camera capture cancelled; temp file shredded."
             return
         }
-        if (decoySessionFlow.value) {
+        if (sessionModeFlow.value == VaultSessionMode.DECOY_VAULT) {
             app.vaultRepository.shredTempCaptureFile(tempFile)
             statusMessageFlow.value = "Capture unavailable."
             return
@@ -967,7 +1174,7 @@ class DmsViewModel(application: Application) : AndroidViewModel(application) {
     fun importPendingSharedItems() {
         val queue = pendingSharedItemsFlow.value
         if (queue.isEmpty()) return
-        if (decoySessionFlow.value) {
+        if (sessionModeFlow.value == VaultSessionMode.DECOY_VAULT) {
             pendingSharedItemsFlow.value = emptyList()
             statusMessageFlow.value = "Import unavailable."
             return
@@ -995,7 +1202,7 @@ class DmsViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun importFileIntoVault(uri: Uri) {
-        if (decoySessionFlow.value) {
+        if (sessionModeFlow.value == VaultSessionMode.DECOY_VAULT) {
             statusMessageFlow.value = "Import unavailable."
             return
         }
@@ -1194,12 +1401,19 @@ class DmsViewModel(application: Application) : AndroidViewModel(application) {
     )
 
     private data class VaultUiSnapshot(
-        val isDecoySession: Boolean,
+        val sessionMode: VaultSessionMode,
         val activeViewer: ActiveVaultViewer,
         val searchQuery: String,
         val categoryFilter: VaultCategoryFilter,
         val folderFilter: String?,
         val pendingSharedItems: List<PendingShareItem>
+    )
+
+    private data class HardwareDuressSnapshot(
+        val connectedHardware: List<ConnectedHardwareDevice>,
+        val isDuressGestureDryRunActive: Boolean,
+        val shakeSecondGateExpiresAtMillis: Long,
+        val stealthOpenVaultNonce: Long
     )
 
     private data class TransientSnapshot(
@@ -1210,6 +1424,11 @@ class DmsViewModel(application: Application) : AndroidViewModel(application) {
         val vaultUi: VaultUiSnapshot,
         val connectedHardware: List<ConnectedHardwareDevice>,
         val isDuressGestureDryRunActive: Boolean,
+        val shakeSecondGateExpiresAtMillis: Long,
         val stealthOpenVaultNonce: Long
     )
+
+    companion object {
+        const val SHAKE_SECOND_GATE_WINDOW_MS = 5_000L
+    }
 }

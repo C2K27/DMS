@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.PrivacyTip
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Science
@@ -46,8 +47,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -63,9 +66,12 @@ import androidx.compose.ui.unit.sp
 import io.github.c2k27.dms.core.monitor.AssessmentBadge
 import io.github.c2k27.dms.core.monitor.UsbHidThreatClass
 import io.github.c2k27.dms.core.protection.DuressShakeDetector
+import io.github.c2k27.dms.core.protection.ShakeSampleOutcome
 import io.github.c2k27.dms.core.protection.StealthMultiTapDetector
 import io.github.c2k27.dms.core.storage.RiskLevel
 import io.github.c2k27.dms.ui.DmsUiState
+import io.github.c2k27.dms.ui.DmsViewModel
+import kotlinx.coroutines.delay
 import io.github.c2k27.dms.ui.components.BadgeTone
 import io.github.c2k27.dms.ui.components.DmsCard
 import io.github.c2k27.dms.ui.components.DmsDestructiveButton
@@ -131,6 +137,12 @@ fun ArmDuressGestureDialog(
                     color = DmsTextSecondary,
                     style = MaterialTheme.typography.bodySmall
                 )
+                DmsNoticeBanner(
+                    icon = Icons.Outlined.Info,
+                    title = "ZERO-TRACE LOG TRADE-OFF",
+                    body = "Removing all wipe logs protects plausible deniability, but also hides tampering or accidental resets from you later.",
+                    tone = BadgeTone.AMBER
+                )
                 OutlinedTextField(
                     value = phrase,
                     onValueChange = { phrase = it.uppercase() },
@@ -174,7 +186,21 @@ fun DuressDryRunTestDialog(
     var tapCount by remember { mutableIntStateOf(0) }
     var tapTriggered by remember { mutableStateOf(false) }
     var shakeCount by remember { mutableIntStateOf(0) }
-    var shakeTriggered by remember { mutableStateOf(false) }
+    var shakeSecondGateExpiresAt by remember { mutableLongStateOf(0L) }
+    var shakeSecondGateCompleted by remember { mutableStateOf(false) }
+    var lastMotionNote by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(shakeSecondGateExpiresAt) {
+        if (shakeSecondGateExpiresAt > 0L) {
+            val remaining = (shakeSecondGateExpiresAt - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
+            delay(remaining)
+            if (shakeSecondGateExpiresAt > 0L && !shakeSecondGateCompleted) {
+                shakeSecondGateExpiresAt = 0L
+                shakeCount = 0
+                lastMotionNote = "Second gate expired without emblem tap (no wipe)."
+            }
+        }
+    }
 
     DisposableEffect(Unit) {
         onSetDryRunActive(true)
@@ -183,17 +209,38 @@ fun DuressDryRunTestDialog(
         val listener = object : SensorEventListener {
             override fun onSensorChanged(event: SensorEvent) {
                 val now = SystemClock.elapsedRealtime()
-                val fired = shakeDetector.recordAcceleration(
-                    ax = event.values[0],
-                    ay = event.values[1],
-                    az = event.values[2],
-                    timestampMillis = now
-                )
-                if (fired) {
-                    shakeTriggered = true
-                    shakeCount = DuressShakeDetector.DEFAULT_REQUIRED_PEAKS
-                } else if (!shakeTriggered) {
-                    shakeCount = shakeDetector.currentPeakCount(now)
+                when (
+                    val outcome = shakeDetector.recordAccelerationDetailed(
+                        ax = event.values[0],
+                        ay = event.values[1],
+                        az = event.values[2],
+                        timestampMillis = now
+                    )
+                ) {
+                    is ShakeSampleOutcome.Triggered -> {
+                        shakeCount = DuressShakeDetector.DEFAULT_REQUIRED_PEAKS
+                        shakeSecondGateCompleted = false
+                        shakeSecondGateExpiresAt = now + DmsViewModel.SHAKE_SECOND_GATE_WINDOW_MS
+                        lastMotionNote = "Step 1 complete! Tap the emblem above within 5s to complete Step 2."
+                    }
+                    is ShakeSampleOutcome.PeakRecorded -> {
+                        if (shakeSecondGateExpiresAt == 0L && !shakeSecondGateCompleted) {
+                            shakeCount = outcome.count
+                            lastMotionNote = null
+                        }
+                    }
+                    is ShakeSampleOutcome.DropSuppressed -> {
+                        shakeCount = 0
+                        lastMotionNote = "Drop or hard shock detected and ignored."
+                    }
+                    is ShakeSampleOutcome.SameDirectionRejected -> {
+                        lastMotionNote = "One-way bump ignored (shake back and forth)."
+                    }
+                    is ShakeSampleOutcome.Ignored -> {
+                        if (shakeSecondGateExpiresAt == 0L && !shakeSecondGateCompleted) {
+                            shakeCount = shakeDetector.currentPeakCount(now)
+                        }
+                    }
                 }
             }
 
@@ -210,6 +257,8 @@ fun DuressDryRunTestDialog(
         }
     }
 
+    val isSecondGateArmed = shakeSecondGateExpiresAt > 0L && !shakeSecondGateCompleted
+
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = DmsSurfaceElevated,
@@ -224,12 +273,12 @@ fun DuressDryRunTestDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    text = "Safe dry-run mode. Live wipe is paused while this window is open, so nothing will be erased.",
+                    text = "Isolated dry-run mode. Live sensors and wipe triggers are completely disabled while this window is open, so nothing can be erased.",
                     color = DmsTextSecondary,
                     style = MaterialTheme.typography.bodySmall
                 )
 
-                // Tap Practice Pad
+                // Emblem Practice Pad (serves both 7-tap practice AND shake second-gate practice)
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -237,7 +286,11 @@ fun DuressDryRunTestDialog(
                         .background(DmsSurfaceRecessed)
                         .border(
                             0.75.dp,
-                            if (tapTriggered) DmsEmerald.copy(alpha = 0.55f) else DmsHairline,
+                            when {
+                                tapTriggered || shakeSecondGateCompleted -> DmsEmerald.copy(alpha = 0.55f)
+                                isSecondGateArmed -> DmsAmber.copy(alpha = 0.65f)
+                                else -> DmsHairline
+                            },
                             RoundedCornerShape(12.dp)
                         )
                         .padding(14.dp),
@@ -251,13 +304,19 @@ fun DuressDryRunTestDialog(
                             .background(DmsSurfaceElevated)
                             .clickable {
                                 val now = SystemClock.elapsedRealtime()
-                                val fired = tapDetector.recordTap(now)
-                                if (fired) {
-                                    tapTriggered = true
-                                    tapCount = StealthMultiTapDetector.DEFAULT_REQUIRED_TAPS
+                                if (shakeSecondGateExpiresAt > now) {
+                                    shakeSecondGateExpiresAt = 0L
+                                    shakeSecondGateCompleted = true
+                                    lastMotionNote = "2-step Shake + Tap confirmed (DRY RUN ONLY)."
                                 } else {
-                                    tapTriggered = false
-                                    tapCount = tapDetector.currentTapCount(now)
+                                    val fired = tapDetector.recordTap(now)
+                                    if (fired) {
+                                        tapTriggered = true
+                                        tapCount = StealthMultiTapDetector.DEFAULT_REQUIRED_TAPS
+                                    } else {
+                                        tapTriggered = false
+                                        tapCount = tapDetector.currentTapCount(now)
+                                    }
                                 }
                             }
                             .testTag("dry_run_tap_pad"),
@@ -266,19 +325,23 @@ fun DuressDryRunTestDialog(
                         DmsLogoMark(size = 36.dp)
                     }
                     Text(
-                        text = if (tapTriggered) {
-                            "7-TAP DETECTED (DRY RUN ONLY)"
-                        } else {
-                            "Tap emblem rapidly: $tapCount / ${StealthMultiTapDetector.DEFAULT_REQUIRED_TAPS}"
+                        text = when {
+                            isSecondGateArmed -> "SECOND GATE ARMED: TAP EMBLEM ONCE NOW"
+                            tapTriggered -> "7-TAP DETECTED (DRY RUN ONLY)"
+                            else -> "Tap emblem rapidly: $tapCount / ${StealthMultiTapDetector.DEFAULT_REQUIRED_TAPS}"
                         },
-                        color = if (tapTriggered) DmsEmerald else DmsTextPrimary,
+                        color = when {
+                            isSecondGateArmed -> DmsAmber
+                            tapTriggered -> DmsEmerald
+                            else -> DmsTextPrimary
+                        },
                         fontFamily = IbmPlexMonoFontFamily,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Medium
                     )
                 }
 
-                // Shake Practice Readout
+                // Hardened Shake + Second-Gate Practice Readout
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -286,25 +349,34 @@ fun DuressDryRunTestDialog(
                         .background(DmsSurfaceRecessed)
                         .border(
                             0.75.dp,
-                            if (shakeTriggered) DmsEmerald.copy(alpha = 0.55f) else DmsHairline,
+                            when {
+                                shakeSecondGateCompleted -> DmsEmerald.copy(alpha = 0.55f)
+                                isSecondGateArmed -> DmsAmber.copy(alpha = 0.65f)
+                                else -> DmsHairline
+                            },
                             RoundedCornerShape(12.dp)
                         )
                         .padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Text(
-                        text = if (shakeTriggered) {
-                            "SHAKE DETECTED (DRY RUN ONLY)"
-                        } else {
-                            "Shake phone firmly 3 times: $shakeCount / ${DuressShakeDetector.DEFAULT_REQUIRED_PEAKS}"
+                        text = when {
+                            shakeSecondGateCompleted -> "SHAKE + TAP COMPLETED (DRY RUN ONLY)"
+                            isSecondGateArmed -> "STEP 1 PASSED · TAP EMBLEM WITHIN 5S"
+                            else -> "Shake back & forth 4x: $shakeCount / ${DuressShakeDetector.DEFAULT_REQUIRED_PEAKS}"
                         },
-                        color = if (shakeTriggered) DmsEmerald else DmsTextPrimary,
+                        color = when {
+                            shakeSecondGateCompleted -> DmsEmerald
+                            isSecondGateArmed -> DmsAmber
+                            else -> DmsTextPrimary
+                        },
                         fontFamily = IbmPlexMonoFontFamily,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Medium
                     )
                     Text(
-                        text = "Requires 3 firm shakes within 1.2 seconds so normal walking never triggers it.",
+                        text = lastMotionNote
+                            ?: "Requires 4 alternating shakes plus a lock-emblem tap within 5 seconds. Drops and one-way car bumps are filtered out.",
                         color = DmsTextSecondary,
                         style = MaterialTheme.typography.bodySmall
                     )
@@ -326,7 +398,9 @@ fun DuressDryRunTestDialog(
                     tapCount = 0
                     tapTriggered = false
                     shakeCount = 0
-                    shakeTriggered = false
+                    shakeSecondGateExpiresAt = 0L
+                    shakeSecondGateCompleted = false
+                    lastMotionNote = null
                 }
             ) {
                 Text("Reset", color = DmsTextSecondary, fontFamily = IbmPlexSansFontFamily)
@@ -411,6 +485,14 @@ fun SettingsAdvancedDrawer(
                     )
                 }
             }
+            Spacer(modifier = Modifier.height(10.dp))
+            DmsNoticeBanner(
+                icon = Icons.Outlined.Info,
+                title = "ZERO-TRACE LOG TRADE-OFF",
+                body = "Silent Wipe and stealth duress gestures clear this entire log with no wipe entry left behind. An empty log cannot tell the difference between a fresh install, tampering, or an accidental reset.",
+                tone = BadgeTone.AMBER,
+                modifier = Modifier.testTag("advanced_log_zero_trace_note")
+            )
         }
 
         // B. Encryption Key Rotation

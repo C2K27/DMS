@@ -80,8 +80,14 @@ private val SIMULATION_SCENARIOS = listOf(
     SimScenarioSpec(
         id = "usb_data",
         title = "USB Computer / Data Host Connection",
-        subtitle = "Tests elevated risk & Level 1 vault lockdown upon data host link",
+        subtitle = "Tests elevated risk, Level 1 lockdown, and USB-Connect Wipe dry-run evaluation",
         signals = { listOf(SignalEvent(SignalType.USB_DATA_CONNECTED, detail = "SIM_USB_HOST", isSimulated = true)) }
+    ),
+    SimScenarioSpec(
+        id = "usb_connect_wipe_dryrun",
+        title = "USB-Connect Wipe Dry-Run (Locked + Untrusted Host)",
+        subtitle = "Checks active USB-Connect Wipe target and grace delay safely (zero real keys or queue touched)",
+        signals = { listOf(SignalEvent(SignalType.USB_DATA_CONNECTED, detail = "SIM_USB_WIPE_DRYRUN", isSimulated = true)) }
     ),
     SimScenarioSpec(
         id = "airplane_plus_usb",
