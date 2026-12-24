@@ -18,6 +18,7 @@ import io.github.c2k27.dms.R
 import io.github.c2k27.dms.core.audit.AuditEngine
 import io.github.c2k27.dms.core.crypto.VaultCryptoEngine
 import io.github.c2k27.dms.core.policy.PolicyAction
+import io.github.c2k27.dms.core.risk.RiskAssessmentEngine
 import io.github.c2k27.dms.core.storage.DmsPreferencesRepository
 import io.github.c2k27.dms.core.storage.RiskLevel
 import io.github.c2k27.dms.core.storage.VaultFileDao
@@ -233,6 +234,89 @@ class ProtectionEngine(
             actionTaken = executed.joinToString("+"),
             detail = "Master key destroyed and local vault files purged. Reason: $reason. External copies are unaffected."
         )
+
+        return ProtectionExecutionReport(executed)
+    }
+
+    /**
+     * Stealth Duress Cryptographic Erasure & Dead Man's Switch State Reset:
+     * - Destroys ALL AndroidKeyStore master keys across epochs and the audit log key.
+     * - Overwrites and deletes every encrypted local vault blob and clears Room vault + audit tables.
+     * - Clears temporary caches, clipboard, notifications, pending direct-boot markers, and risk window.
+     * - Resets Dead Man's Switch timers, backup metadata, and attention/risk state to clean baseline
+     *   while preserving the user's primary PIN and app preferences.
+     * - Starts a clean, unremarkable empty vault session with zero audit trace or red warning banners.
+     */
+    suspend fun executeStealthDuressWipeAndReset(
+        riskEngine: RiskAssessmentEngine? = null,
+        openCleanEmptySession: Boolean = true
+    ): ProtectionExecutionReport {
+        val executed = mutableListOf<String>()
+
+        // 1. Destroy all epoch-versioned AndroidKeyStore master keys, audit key, and volatile RAM session keys
+        cryptoEngine.destroyMasterKey()
+        cryptoEngine.destroyAuditKey()
+        executed.add("ALL_KEYS_DESTROYED")
+
+        // 2. Overwrite and remove all encrypted vault ciphertext blobs on private storage
+        val vaultDir = File(context.filesDir, "dms_vault")
+        if (vaultDir.exists()) {
+            val random = SecureRandom()
+            vaultDir.listFiles()?.forEach { file ->
+                overwriteAndDelete(file, random)
+            }
+            vaultDir.deleteRecursively()
+        }
+        executed.add("CIPHERTEXT_PURGED")
+
+        // 3. Wipe Room vault records and encrypted audit trail completely (no wipe record logged)
+        vaultFileDao.deleteAll()
+        auditEngine.clearAllRecords()
+        executed.add("VAULT_AND_AUDIT_WIPED")
+
+        // 4. Scrub temp files, clipboard, notifications, direct-boot queue, and risk signal window
+        clearTemporaryDecryptedFiles()
+        clearClipboardSafely()
+        cancelSensitiveNotifications()
+        riskEngine?.clearWindow()
+        try {
+            preferences.consumePendingDirectBootEvent()
+        } catch (_: Exception) {
+        }
+        executed.add("DMS_RUNTIME_CLEARED")
+
+        // 5. Re-provision a fresh clean epoch-1 master key and audit key
+        cryptoEngine.setActiveMasterKeyEpoch(1)
+        cryptoEngine.ensureMasterKey()
+        cryptoEngine.ensureAuditKey()
+        val freshFingerprint = cryptoEngine.generateKeyFingerprint()
+        if (openCleanEmptySession) {
+            cryptoEngine.startAuthenticatedSession()
+        }
+
+        // 6. Reset Dead Man's Switch state cleanly while preserving primary PIN & privacy preferences
+        val now = System.currentTimeMillis()
+        preferences.updatePolicy { cfg ->
+            cfg.copy(
+                isVaultLocked = !openCleanEmptySession,
+                requireFreshAuth = !openCleanEmptySession,
+                failedAuthCount = 0,
+                pinLockoutUntilMillis = 0L,
+                masterKeyEpoch = 1,
+                masterKeyFingerprint = freshFingerprint,
+                airplaneStartedAtMillis = 0L,
+                lastAuthTimestamp = now,
+                lastActivityTimestamp = now,
+                lastBackupTimestamp = 0L,
+                lastBackupSha256 = "",
+                lastBackupFileCount = 0,
+                recoveryKeyFingerprint = "",
+                lastRestoreTestTimestamp = 0L,
+                currentRiskLevel = RiskLevel.LOW,
+                lastAttentionReason = ""
+            )
+        }
+        executed.add("DMS_STATE_RESET")
 
         return ProtectionExecutionReport(executed)
     }

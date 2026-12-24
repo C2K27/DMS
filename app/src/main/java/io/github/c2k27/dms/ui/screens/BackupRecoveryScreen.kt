@@ -241,7 +241,7 @@ fun BackupRecoveryScreen(
 
                 DmsCard {
                     Text(
-                        text = "Creates a standalone streaming DMSVAULT_V2 archive (64 KiB chunked AES-256-GCM AEAD, PBKDF2-HMAC-SHA256 210,000 iterations + HKDF-SHA-256) savable via SAF to local storage or external USB OTG flash drives. Legacy v1 archives remain supported for verification and restore.",
+                        text = "Creates one encrypted .dmsvault backup file you can save to a USB drive or folder. Choose a strong password you will remember or write down offline.",
                         color = DmsTextSecondary,
                         style = MaterialTheme.typography.bodySmall
                     )
@@ -249,7 +249,7 @@ fun BackupRecoveryScreen(
                     OutlinedTextField(
                         value = exportPassword,
                         onValueChange = { exportPassword = it },
-                        label = { Text("Recovery password (min 8 chars)", fontFamily = IbmPlexSansFontFamily) },
+                        label = { Text("Backup password (8+ characters)", fontFamily = IbmPlexSansFontFamily) },
                         singleLine = true,
                         shape = RoundedCornerShape(10.dp),
                         visualTransformation = PasswordVisualTransformation(),
@@ -261,14 +261,14 @@ fun BackupRecoveryScreen(
                     if (!state.sessionActive) {
                         Spacer(modifier = Modifier.height(10.dp))
                         Text(
-                            text = "Unlock the Vault tab first to authorize decrypting objects into an encrypted .dmsvault export.",
+                            text = "Unlock your Vault first before exporting a backup.",
                             color = DmsAmber,
                             style = MaterialTheme.typography.bodySmall
                         )
                     }
                     Spacer(modifier = Modifier.height(14.dp))
                     DmsPrimaryButton(
-                        text = "Export .dmsvault Container",
+                        text = "Save Backup File",
                         icon = Icons.Outlined.Backup,
                         enabled = state.sessionActive && exportPassword.length >= 8 && !state.isBusy,
                         onClick = { createBackupLauncher.launch("dms_backup_${System.currentTimeMillis() / 1000}.dmsvault") },

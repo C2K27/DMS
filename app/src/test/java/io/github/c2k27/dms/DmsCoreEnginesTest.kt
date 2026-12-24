@@ -6,6 +6,8 @@ import io.github.c2k27.dms.core.crypto.VaultCryptoEngine
 import io.github.c2k27.dms.core.crypto.VaultKeyProvider
 import io.github.c2k27.dms.core.policy.PolicyAction
 import io.github.c2k27.dms.core.policy.PolicyEngine
+import io.github.c2k27.dms.core.protection.DuressShakeDetector
+import io.github.c2k27.dms.core.protection.StealthMultiTapDetector
 import io.github.c2k27.dms.core.risk.RiskAssessmentEngine
 import io.github.c2k27.dms.core.risk.SignalEvent
 import io.github.c2k27.dms.core.risk.SignalType
@@ -65,6 +67,11 @@ class DmsCoreEnginesTest {
 
         override fun getOrCreateAuditKey(): SecretKey =
             auditKey ?: generateKey().also { auditKey = it }
+
+        override fun destroyAuditKey(): Boolean {
+            auditKey = null
+            return true
+        }
 
         override fun hasVaultMasterKey(): Boolean = masterKeysByEpoch.containsKey(activeEpoch)
 
@@ -572,5 +579,83 @@ class DmsCoreEnginesTest {
         assertFalse(alertOnlyDecision.actions.contains(PolicyAction.LOCK_VAULT))
         assertTrue(alertOnlyDecision.actions.contains(PolicyAction.GENERATE_LOCAL_ALERT))
         assertFalse(alertOnlyDecision.actions.contains(PolicyAction.CRYPTOGRAPHIC_VAULT_ERASE))
+    }
+
+    @Test
+    fun stealthMultiTapDetectorTriggersOnSevenRapidTapsAndRejectsSlowInput() {
+        val detector = StealthMultiTapDetector(requiredTaps = 7, windowMillis = 2_500L, cooldownMillis = 3_000L)
+
+        // Slow taps (1 second apart) never accumulate 7 inside 2.5s
+        for (i in 0 until 10) {
+            assertFalse(detector.recordTap(1_000L + i * 1_000L))
+        }
+
+        // 6 rapid taps do not trigger yet
+        val start = 20_000L
+        for (i in 0 until 6) {
+            assertFalse(detector.recordTap(start + i * 200L))
+        }
+        assertEquals(6, detector.currentTapCount(start + 1_100L))
+
+        // 7th rapid tap triggers
+        assertTrue(detector.recordTap(start + 1_200L))
+        assertEquals(0, detector.currentTapCount(start + 1_250L))
+
+        // Cooldown suppresses immediate re-trigger
+        for (i in 0 until 8) {
+            assertFalse(detector.recordTap(start + 1_300L + i * 100L))
+        }
+    }
+
+    @Test
+    fun duressShakeDetectorIgnoresWalkingDebouncesBounceAndTriggersOnThreeFirmPeaks() {
+        val detector = DuressShakeDetector(
+            thresholdG = 2.7,
+            requiredPeaks = 3,
+            windowMillis = 1_200L,
+            minPeakSpacingMillis = 150L,
+            cooldownMillis = 3_000L
+        )
+
+        // Resting 1g gravity and light walking (~1.5g net) must never trigger
+        for (i in 0 until 20) {
+            assertFalse(detector.recordAcceleration(0f, 9.81f, 0f, 1_000L + i * 50L))
+            assertFalse(detector.recordAcceleration(0f, 24.0f, 0f, 3_000L + i * 200L))
+        }
+
+        // High-G peaks spaced closer than 150ms are debounced as a single shake bounce
+        val t0 = 10_000L
+        assertFalse(detector.recordAcceleration(42f, 0f, 0f, t0))
+        assertFalse(detector.recordAcceleration(42f, 0f, 0f, t0 + 40L))
+        assertFalse(detector.recordAcceleration(42f, 0f, 0f, t0 + 80L))
+        assertEquals(1, detector.currentPeakCount(t0 + 100L))
+
+        // Second distinct peak at +220ms, third distinct peak at +460ms triggers
+        assertFalse(detector.recordAcceleration(0f, -44f, 0f, t0 + 220L))
+        assertEquals(2, detector.currentPeakCount(t0 + 250L))
+        assertTrue(detector.recordAcceleration(0f, 0f, 45f, t0 + 460L))
+
+        // Cooldown prevents immediate second fire
+        assertFalse(detector.recordAcceleration(45f, 0f, 0f, t0 + 700L))
+        assertFalse(detector.recordAcceleration(45f, 0f, 0f, t0 + 950L))
+        assertFalse(detector.recordAcceleration(45f, 0f, 0f, t0 + 1_200L))
+    }
+
+    @Test
+    fun vaultCryptoDestroysAuditKeyAndProvisionsFreshReplacement() {
+        val provider = InMemoryTestKeyProvider()
+        val crypto = VaultCryptoEngine(provider)
+
+        val blob = crypto.encryptAuditDetail("SENSITIVE_EVENT")
+        assertEquals("SENSITIVE_EVENT", crypto.decryptAuditDetail(blob.ciphertextBase64, blob.ivBase64))
+
+        assertTrue(crypto.destroyAuditKey())
+        crypto.ensureAuditKey()
+
+        // New audit key cannot decrypt old audit ciphertext
+        assertEquals(
+            "[ENCRYPTED RECORD UNAVAILABLE]",
+            crypto.decryptAuditDetail(blob.ciphertextBase64, blob.ivBase64),
+        )
     }
 }

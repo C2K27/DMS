@@ -96,6 +96,8 @@ data class DmsPolicyConfig(
     val duressPinSaltBase64: String = "",
     val duressPinHashBase64: String = "",
     val duressActionMode: DuressActionMode = DuressActionMode.DECOY_EMPTY_VAULT,
+    val duressLogoTapGestureEnabled: Boolean = false,
+    val duressShakeGestureEnabled: Boolean = false,
     val failedAuthCount: Int = 0,
     val pinLockoutUntilMillis: Long = 0L,
     val masterKeyFingerprint: String = "",
@@ -150,7 +152,8 @@ data class DmsPolicyConfig(
 
     // Current runtime risk summary
     val currentRiskLevel: RiskLevel = RiskLevel.LOW,
-    val lastAttentionReason: String = ""
+    val lastAttentionReason: String = "",
+    val quickSetupDismissed: Boolean = false
 ) {
     val isBackupRecent: Boolean
         get() {

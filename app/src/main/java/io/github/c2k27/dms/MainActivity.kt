@@ -4,10 +4,15 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.hardware.input.InputManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.WindowManager
@@ -17,9 +22,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
-import androidx.core.content.IntentCompat
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -34,24 +37,16 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Sensors
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Shield
-import androidx.compose.material.icons.filled.Timer
-import androidx.compose.material.icons.outlined.Backup
 import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.Science
-import androidx.compose.material.icons.outlined.Sensors
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Shield
-import androidx.compose.material.icons.outlined.Timer
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -71,6 +66,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -86,9 +82,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.core.content.IntentCompat
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -98,6 +97,7 @@ import io.github.c2k27.dms.core.crypto.BiometricAuthHelper
 import io.github.c2k27.dms.core.monitor.DmsMonitoringService
 import io.github.c2k27.dms.core.monitor.KeystrokeBurstDetector
 import io.github.c2k27.dms.core.monitor.UsbHidGuard
+import io.github.c2k27.dms.core.protection.DuressShakeDetector
 import io.github.c2k27.dms.core.storage.ProtectionStatus
 import io.github.c2k27.dms.ui.DmsViewModel
 import io.github.c2k27.dms.ui.PendingShareItem
@@ -105,14 +105,11 @@ import io.github.c2k27.dms.ui.components.BadgeTone
 import io.github.c2k27.dms.ui.components.DmsLogoMark
 import io.github.c2k27.dms.ui.components.StatusBadge
 import io.github.c2k27.dms.ui.screens.BackupRecoveryScreen
-import io.github.c2k27.dms.ui.screens.DashboardScreen
-import io.github.c2k27.dms.ui.screens.MonitoringScreen
+import io.github.c2k27.dms.ui.screens.ProtectionScreen
 import io.github.c2k27.dms.ui.screens.SettingsScreen
 import io.github.c2k27.dms.ui.screens.SimulationScreen
-import io.github.c2k27.dms.ui.screens.TimersScreen
 import io.github.c2k27.dms.ui.screens.VaultScreen
 import io.github.c2k27.dms.ui.theme.DmsBackground
-import io.github.c2k27.dms.ui.theme.DmsBorder
 import io.github.c2k27.dms.ui.theme.DmsHairline
 import io.github.c2k27.dms.ui.theme.DmsPureBlack
 import io.github.c2k27.dms.ui.theme.DmsSurface
@@ -126,13 +123,11 @@ import io.github.c2k27.dms.ui.theme.IbmPlexSansFontFamily
 import io.github.c2k27.dms.ui.theme.SpaceGroteskFontFamily
 
 object DmsRoutes {
-    const val DASHBOARD = "dashboard"
     const val VAULT = "vault"
-    const val MONITORING = "monitoring"
-    const val TIMERS = "timers"
+    const val PROTECTION = "protection"
+    const val SETTINGS = "settings"
     const val BACKUP = "backup_recovery"
     const val SIMULATION = "simulation_testing"
-    const val SETTINGS = "settings_limitations"
 }
 
 private data class DmsBottomTab(
@@ -144,20 +139,43 @@ private data class DmsBottomTab(
 )
 
 private val PRIMARY_TABS = listOf(
-    DmsBottomTab(DmsRoutes.DASHBOARD, R.string.nav_dashboard, Icons.Filled.Shield, Icons.Outlined.Shield, "nav_tab_dashboard"),
     DmsBottomTab(DmsRoutes.VAULT, R.string.nav_vault, Icons.Filled.Lock, Icons.Outlined.Lock, "nav_tab_vault"),
-    DmsBottomTab(DmsRoutes.MONITORING, R.string.nav_monitoring, Icons.Filled.Sensors, Icons.Outlined.Sensors, "nav_tab_monitoring"),
-    DmsBottomTab(DmsRoutes.TIMERS, R.string.nav_timers, Icons.Filled.Timer, Icons.Outlined.Timer, "nav_tab_timers")
+    DmsBottomTab(DmsRoutes.PROTECTION, R.string.nav_protection, Icons.Filled.Shield, Icons.Outlined.Shield, "nav_tab_protection"),
+    DmsBottomTab(DmsRoutes.SETTINGS, R.string.nav_settings, Icons.Filled.Settings, Icons.Outlined.Settings, "nav_tab_settings")
 )
 
 class MainActivity : FragmentActivity() {
 
     private val dmsViewModel: DmsViewModel by viewModels()
     private val keystrokeBurstDetector = KeystrokeBurstDetector()
+    private val duressShakeDetector = DuressShakeDetector()
     private val isWindowFocusedState = mutableStateOf(true)
     private val pendingOpenVaultRouteState = mutableStateOf(false)
 
     private var inputManager: InputManager? = null
+    private var sensorManager: SensorManager? = null
+    private var accelerometer: Sensor? = null
+
+    private val shakeSensorListener = object : SensorEventListener {
+        override fun onSensorChanged(event: SensorEvent) {
+            val ui = dmsViewModel.uiState.value
+            if (!ui.policy.duressShakeGestureEnabled || ui.isDuressGestureDryRunActive) {
+                return
+            }
+            val triggered = duressShakeDetector.recordAcceleration(
+                ax = event.values[0],
+                ay = event.values[1],
+                az = event.values[2],
+                timestampMillis = SystemClock.elapsedRealtime()
+            )
+            if (triggered) {
+                dmsViewModel.triggerStealthDuressWipe()
+            }
+        }
+
+        override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+    }
+
     private val inputDeviceListener = object : InputManager.InputDeviceListener {
         override fun onInputDeviceAdded(deviceId: Int) {
             val device = inputManager?.getInputDevice(deviceId) ?: return
@@ -189,7 +207,6 @@ class MainActivity : FragmentActivity() {
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         )
-        // Enforce FLAG_SECURE + Recents privacy by default until policy state updates them
         window.setFlags(
             WindowManager.LayoutParams.FLAG_SECURE,
             WindowManager.LayoutParams.FLAG_SECURE
@@ -199,6 +216,8 @@ class MainActivity : FragmentActivity() {
         }
 
         inputManager = getSystemService(Context.INPUT_SERVICE) as? InputManager
+        sensorManager = getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+        accelerometer = sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
         handleIncomingShareIntent(intent)
 
         setContent {
@@ -234,6 +253,30 @@ class MainActivity : FragmentActivity() {
         dmsViewModel.refreshConnectedHardware()
     }
 
+    override fun onResume() {
+        super.onResume()
+        val sensor = accelerometer
+        if (sensor != null) {
+            try {
+                sensorManager?.registerListener(
+                    shakeSensorListener,
+                    sensor,
+                    SensorManager.SENSOR_DELAY_GAME
+                )
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        try {
+            sensorManager?.unregisterListener(shakeSensorListener)
+        } catch (_: Exception) {
+        }
+        duressShakeDetector.reset()
+    }
+
     override fun onStop() {
         super.onStop()
         try {
@@ -260,11 +303,6 @@ class MainActivity : FragmentActivity() {
         return super.onKeyDown(keyCode, event)
     }
 
-    /**
-     * Hardware keystroke-burst interceptor (Rubber Ducky / BadUSB guard).
-     * Strictly inspects physical external hardware keyboards (`deviceId > 0`, non-virtual);
-     * normal software keyboards and human typing speeds are never affected.
-     */
     private fun handleHardwareKeyEvent(event: KeyEvent): Boolean {
         val policy = dmsViewModel.uiState.value.policy
         if (policy.badUsbGuardEnabled &&
@@ -288,7 +326,7 @@ class MainActivity : FragmentActivity() {
                     if (burstDetected) {
                         dmsViewModel.onHardwareKeystrokeBurstDetected(deviceKey)
                         if (policy.badUsbAutoLockEnabled) {
-                            return true // Swallow automated injected keystroke immediately
+                            return true
                         }
                     }
                 }
@@ -325,7 +363,6 @@ class MainActivity : FragmentActivity() {
         if (items.isNotEmpty()) {
             dmsViewModel.enqueueSharedItems(items)
             pendingOpenVaultRouteState.value = true
-            // Clear action so orientation changes do not re-enqueue the same intent
             incoming.action = Intent.ACTION_MAIN
         }
     }
@@ -345,26 +382,22 @@ private fun DmsRootApp(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
-    val currentRoute = backStackEntry?.destination?.route ?: DmsRoutes.DASHBOARD
+    val currentRoute = backStackEntry?.destination?.route ?: DmsRoutes.VAULT
     val snackbarHostState = remember { SnackbarHostState() }
-    var overflowExpanded by remember { mutableStateOf(false) }
     var isLifecyclePaused by remember { mutableStateOf(false) }
 
     val isSecondaryScreen = currentRoute in setOf(
         DmsRoutes.BACKUP,
-        DmsRoutes.SIMULATION,
-        DmsRoutes.SETTINGS
+        DmsRoutes.SIMULATION
     )
 
-    // Clear volatile RAM photo/PDF/note viewer buffers and decoy session if app backgrounds,
-    // and track ON_PAUSE/ON_RESUME for the immediate OLED app-switcher privacy curtain.
-    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
-    androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
-        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                androidx.lifecycle.Lifecycle.Event.ON_PAUSE -> isLifecyclePaused = true
-                androidx.lifecycle.Lifecycle.Event.ON_RESUME -> isLifecyclePaused = false
-                androidx.lifecycle.Lifecycle.Event.ON_STOP -> {
+                Lifecycle.Event.ON_PAUSE -> isLifecyclePaused = true
+                Lifecycle.Event.ON_RESUME -> isLifecyclePaused = false
+                Lifecycle.Event.ON_STOP -> {
                     isLifecyclePaused = true
                     viewModel.onAppBackgrounded()
                 }
@@ -375,7 +408,6 @@ private fun DmsRootApp(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    // Sync split Screen Privacy & App-Switcher Recents flags dynamically
     LaunchedEffect(state.policy.blockScreenshotsEnabled, state.policy.hideInAppSwitcherEnabled) {
         onUpdateScreenPrivacy(
             state.policy.blockScreenshotsEnabled,
@@ -383,21 +415,37 @@ private fun DmsRootApp(
         )
     }
 
-    // Navigate directly to Vault when launched via Share-to-DMS
+    fun navigateToTab(route: String) {
+        navController.navigate(route) {
+            popUpTo(navController.graph.findStartDestination().id) {
+                saveState = true
+            }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
+
+    // Navigate directly to Vault on Share-to-DMS
     LaunchedEffect(openVaultRequested) {
         if (openVaultRequested) {
-            navController.navigate(DmsRoutes.VAULT) {
-                popUpTo(navController.graph.findStartDestination().id) {
-                    saveState = true
-                }
-                launchSingleTop = true
-                restoreState = true
-            }
+            navigateToTab(DmsRoutes.VAULT)
             onOpenVaultRequestHandled()
         }
     }
 
-    // Request POST_NOTIFICATIONS on Android 13+ when monitoring is enabled
+    // Silently land on clean empty Vault after stealth duress wipe (zero snackbar)
+    LaunchedEffect(state.stealthOpenVaultNonce) {
+        if (state.stealthOpenVaultNonce > 0L) {
+            snackbarHostState.currentSnackbarData?.dismiss()
+            navController.navigate(DmsRoutes.VAULT) {
+                popUpTo(navController.graph.findStartDestination().id) {
+                    inclusive = false
+                }
+                launchSingleTop = true
+            }
+        }
+    }
+
     val notifPermLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { _ ->
@@ -424,7 +472,6 @@ private fun DmsRootApp(
         }
     }
 
-    // Show transient status snackbars
     LaunchedEffect(state.statusBannerMessage) {
         state.statusBannerMessage?.let { msg ->
             snackbarHostState.showSnackbar(msg)
@@ -432,7 +479,6 @@ private fun DmsRootApp(
         }
     }
 
-    // Handle temporary decrypted file preview handoff
     LaunchedEffect(state.pendingPreviewUri) {
         state.pendingPreviewUri?.let { (uri, mime) ->
             val intent = Intent(Intent.ACTION_VIEW).apply {
@@ -440,9 +486,9 @@ private fun DmsRootApp(
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             try {
-                activity.startActivity(Intent.createChooser(intent, "Open Temporary Decrypted Copy"))
+                activity.startActivity(Intent.createChooser(intent, "Open File"))
             } catch (_: Exception) {
-                snackbarHostState.showSnackbar("No viewer app installed for $mime.")
+                snackbarHostState.showSnackbar("No app installed to open this file type.")
             }
             viewModel.consumePreviewUri()
         }
@@ -454,20 +500,9 @@ private fun DmsRootApp(
         viewModel.refreshSecurityAssessment()
     }
 
-    fun navigateToTab(route: String) {
-        navController.navigate(route) {
-            popUpTo(navController.graph.findStartDestination().id) {
-                saveState = true
-            }
-            launchSingleTop = true
-            restoreState = true
-        }
-    }
-
     val topTitle = when (currentRoute) {
         DmsRoutes.BACKUP -> stringResource(R.string.menu_backup_recovery)
         DmsRoutes.SIMULATION -> stringResource(R.string.menu_simulation)
-        DmsRoutes.SETTINGS -> stringResource(R.string.menu_settings)
         else -> "DMS"
     }
 
@@ -496,14 +531,12 @@ private fun DmsRootApp(
                         snackbarData = data,
                         containerColor = DmsSurfaceElevated,
                         contentColor = DmsTextPrimary,
-                        shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp)
+                        shape = RoundedCornerShape(10.dp)
                     )
                 }
             },
             topBar = {
-                androidx.compose.foundation.layout.Column(
-                    modifier = Modifier.background(DmsBackground)
-                ) {
+                Column(modifier = Modifier.background(DmsBackground)) {
                     TopAppBar(
                         colors = TopAppBarDefaults.topAppBarColors(
                             containerColor = DmsBackground,
@@ -544,75 +577,11 @@ private fun DmsRootApp(
                         },
                         actions = {
                             if (!isSecondaryScreen) {
-                                StatusBadge(text = status.code, tone = statusTone)
-                                Spacer(modifier = Modifier.width(4.dp))
-                            }
-                            Box {
-                                IconButton(
-                                    onClick = { overflowExpanded = true },
-                                    modifier = Modifier.testTag("topbar_overflow_button")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.MoreVert,
-                                        contentDescription = stringResource(R.string.cd_overflow_menu)
-                                    )
-                                }
-                                DropdownMenu(
-                                    expanded = overflowExpanded,
-                                    onDismissRequest = { overflowExpanded = false },
-                                    modifier = Modifier
-                                        .background(DmsSurfaceElevated)
-                                        .border(0.75.dp, DmsBorder)
-                                ) {
-                                    DropdownMenuItem(
-                                        text = {
-                                            Text(
-                                                stringResource(R.string.menu_backup_recovery),
-                                                color = DmsTextPrimary,
-                                                fontFamily = IbmPlexSansFontFamily,
-                                                fontSize = 14.sp
-                                            )
-                                        },
-                                        leadingIcon = { Icon(Icons.Outlined.Backup, contentDescription = null, tint = DmsTextSecondary) },
-                                        onClick = {
-                                            overflowExpanded = false
-                                            navController.navigate(DmsRoutes.BACKUP) { launchSingleTop = true }
-                                        },
-                                        modifier = Modifier.testTag("menu_item_backup")
-                                    )
-                                    DropdownMenuItem(
-                                        text = {
-                                            Text(
-                                                stringResource(R.string.menu_simulation),
-                                                color = DmsTextPrimary,
-                                                fontFamily = IbmPlexSansFontFamily,
-                                                fontSize = 14.sp
-                                            )
-                                        },
-                                        leadingIcon = { Icon(Icons.Outlined.Science, contentDescription = null, tint = DmsTextSecondary) },
-                                        onClick = {
-                                            overflowExpanded = false
-                                            navController.navigate(DmsRoutes.SIMULATION) { launchSingleTop = true }
-                                        },
-                                        modifier = Modifier.testTag("menu_item_simulation")
-                                    )
-                                    DropdownMenuItem(
-                                        text = {
-                                            Text(
-                                                stringResource(R.string.menu_settings),
-                                                color = DmsTextPrimary,
-                                                fontFamily = IbmPlexSansFontFamily,
-                                                fontSize = 14.sp
-                                            )
-                                        },
-                                        leadingIcon = { Icon(Icons.Outlined.Settings, contentDescription = null, tint = DmsTextSecondary) },
-                                        onClick = {
-                                            overflowExpanded = false
-                                            navController.navigate(DmsRoutes.SETTINGS) { launchSingleTop = true }
-                                        },
-                                        modifier = Modifier.testTag("menu_item_settings")
-                                    )
-                                }
+                                StatusBadge(
+                                    text = status.code,
+                                    tone = statusTone,
+                                    modifier = Modifier.padding(end = 16.dp)
+                                )
                             }
                         }
                     )
@@ -621,9 +590,7 @@ private fun DmsRootApp(
             },
             bottomBar = {
                 if (!useNavigationRail && !isSecondaryScreen) {
-                    androidx.compose.foundation.layout.Column(
-                        modifier = Modifier.background(DmsSurface)
-                    ) {
+                    Column(modifier = Modifier.background(DmsSurface)) {
                         HorizontalDivider(thickness = 0.75.dp, color = DmsHairline)
                         NavigationBar(
                             containerColor = DmsSurface,
@@ -647,7 +614,7 @@ private fun DmsRootApp(
                                             text = stringResource(tab.labelRes),
                                             fontFamily = IbmPlexSansFontFamily,
                                             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                            fontSize = 11.sp
+                                            fontSize = 11.5.sp
                                         )
                                     },
                                     colors = NavigationBarItemDefaults.colors(
@@ -692,7 +659,7 @@ private fun DmsRootApp(
                                         text = stringResource(tab.labelRes),
                                         fontFamily = IbmPlexSansFontFamily,
                                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                        fontSize = 11.sp
+                                        fontSize = 11.5.sp
                                     )
                                 },
                                 colors = NavigationRailItemDefaults.colors(
@@ -717,39 +684,12 @@ private fun DmsRootApp(
                 ) {
                     NavHost(
                         navController = navController,
-                        startDestination = DmsRoutes.DASHBOARD,
+                        startDestination = DmsRoutes.VAULT,
                         modifier = Modifier
                             .fillMaxWidth()
                             .widthIn(max = 720.dp)
                             .fillMaxHeight()
                     ) {
-                        composable(DmsRoutes.DASHBOARD) {
-                            DashboardScreen(
-                                state = state,
-                                onLockNow = { viewModel.lockVaultNow() },
-                                onAcknowledgeAttention = { viewModel.clearAttentionState() },
-                                onPanicTapLevel1 = { viewModel.triggerPanicTapLevel1() },
-                                onPanicCryptographicErase = { viewModel.triggerVaultCryptographicErasure("PANIC_HOLD_CONFIRMED") },
-                                onResetInactivityClock = { viewModel.resetInactivityClockNow() },
-                                onTogglePanicOption = { key, enabled ->
-                                    viewModel.updatePolicy { cfg ->
-                                        when (key) {
-                                            "lock" -> cfg.copy(panicTapLockVault = enabled)
-                                            "clipboard" -> cfg.copy(panicTapClearClipboard = enabled)
-                                            "temp" -> cfg.copy(panicTapClearTempData = enabled)
-                                            "previews" -> cfg.copy(panicTapHidePreviews = enabled)
-                                            "screen" -> cfg.copy(panicTapLockDeviceScreen = enabled)
-                                            else -> cfg
-                                        }
-                                    }
-                                },
-                                onOpenBackupScreen = {
-                                    navController.navigate(DmsRoutes.BACKUP) { launchSingleTop = true }
-                                },
-                                onOpenVaultTab = { navigateToTab(DmsRoutes.VAULT) }
-                            )
-                        }
-
                         composable(DmsRoutes.VAULT) {
                             VaultScreen(
                                 state = state,
@@ -759,12 +699,13 @@ private fun DmsRootApp(
                                     BiometricAuthHelper.authenticate(
                                         activity = activity,
                                         title = "Unlock DMS Vault",
-                                        subtitle = "Authenticate locally to establish a vault session",
+                                        subtitle = "Verify your identity to open your private files",
                                         onSuccess = { viewModel.onBiometricAuthSucceeded() },
                                         onError = { viewModel.onBiometricAuthFailed(it) },
-                                        onFallbackToPin = { /* PIN input remains visible */ }
+                                        onFallbackToPin = {}
                                     )
                                 },
+                                onStealthDuressLogoTriggered = { viewModel.triggerStealthDuressWipe() },
                                 onLockVault = { viewModel.lockVaultNow() },
                                 onImportUri = { viewModel.importFileIntoVault(it) },
                                 onPrepareCameraCapture = { viewModel.preparePrivateCameraCapture() },
@@ -783,26 +724,58 @@ private fun DmsRootApp(
                                 onSaveNote = { existing, title, body -> viewModel.saveEncryptedNote(existing, title, body) },
                                 onExportDecryptedItem = { item, uri -> viewModel.exportDecryptedCopy(item, uri) },
                                 onEraseSingleItem = { viewModel.eraseSingleVaultFile(it) },
-                                onEraseEntireVault = { viewModel.triggerVaultCryptographicErasure("VAULT_MANUAL_FULL_ERASE") }
+                                onEraseEntireVault = { viewModel.triggerVaultCryptographicErasure("VAULT_MANUAL_FULL_ERASE") },
+                                onOpenBackupScreen = {
+                                    navController.navigate(DmsRoutes.BACKUP) { launchSingleTop = true }
+                                },
+                                onDismissQuickSetup = { viewModel.dismissQuickSetupGuide() }
                             )
                         }
 
-                        composable(DmsRoutes.MONITORING) {
-                            MonitoringScreen(
+                        composable(DmsRoutes.PROTECTION) {
+                            ProtectionScreen(
                                 state = state,
                                 onUpdatePolicy = { viewModel.updatePolicy(it) },
-                                onToggleAirplaneResponse = { viewModel.toggleAirplaneResponse(it) },
+                                onLockNow = { viewModel.lockVaultNow() },
+                                onOpenVaultTab = { navigateToTab(DmsRoutes.VAULT) },
+                                onAcknowledgeAttention = { viewModel.clearAttentionState() },
+                                onResetInactivityClock = { viewModel.resetInactivityClockNow() },
+                                onPanicTapLevel1 = { viewModel.triggerPanicTapLevel1() },
+                                onPanicCryptographicErase = { viewModel.triggerVaultCryptographicErasure("PANIC_HOLD_CONFIRMED") },
+                                onOpenBackupScreen = {
+                                    navController.navigate(DmsRoutes.BACKUP) { launchSingleTop = true }
+                                }
+                            )
+                        }
+
+                        composable(DmsRoutes.SETTINGS) {
+                            SettingsScreen(
+                                state = state,
+                                onUpdatePolicy = { viewModel.updatePolicy(it) },
+                                onConfigurePin = { viewModel.configurePin(it) },
+                                onConfigureDuressPin = { pin, mode -> viewModel.configureDuressPin(pin, mode) },
+                                onUpdateDuressMode = { viewModel.updateDuressActionMode(it) },
+                                onRemoveDuressPin = { viewModel.removeDuressPin() },
+                                onSetDuressLogoTapEnabled = { viewModel.setDuressLogoTapGestureEnabled(it) },
+                                onSetDuressShakeEnabled = { viewModel.setDuressShakeGestureEnabled(it) },
+                                onSetDuressDryRunActive = { viewModel.setDuressGestureDryRunActive(it) },
+                                onOpenBackupScreen = {
+                                    navController.navigate(DmsRoutes.BACKUP) { launchSingleTop = true }
+                                },
+                                onOpenSimulationScreen = {
+                                    navController.navigate(DmsRoutes.SIMULATION) { launchSingleTop = true }
+                                },
                                 onRefreshAssessment = { viewModel.refreshSecurityAssessment() },
                                 onTrustUsbDevice = { viewModel.trustUsbDevice(it) },
-                                onRevokeTrustedUsbDevice = { viewModel.revokeTrustedUsbDevice(it) }
-                            )
-                        }
-
-                        composable(DmsRoutes.TIMERS) {
-                            TimersScreen(
-                                state = state,
-                                onUpdatePolicy = { viewModel.updatePolicy(it) },
-                                onResetInactivityClock = { viewModel.resetInactivityClockNow() }
+                                onRevokeTrustedUsbDevice = { viewModel.revokeTrustedUsbDevice(it) },
+                                onRequestDeviceAdmin = {
+                                    val app = activity.application as DmsApplication
+                                    deviceAdminLauncher.launch(app.protectionEngine.createEnableDeviceAdminIntent())
+                                },
+                                onExecuteAuthorizedDeviceWipe = { token ->
+                                    viewModel.triggerAuthorizedDeviceWipe(token)
+                                },
+                                onRotateMasterKey = { viewModel.rotateVaultMasterKey() }
                             )
                         }
 
@@ -825,31 +798,12 @@ private fun DmsRootApp(
                                 onClearSimulationHistory = { viewModel.clearSimulationHistory() }
                             )
                         }
-
-                        composable(DmsRoutes.SETTINGS) {
-                            SettingsScreen(
-                                state = state,
-                                onUpdatePolicy = { viewModel.updatePolicy(it) },
-                                onConfigurePin = { viewModel.configurePin(it) },
-                                onConfigureDuressPin = { pin, mode -> viewModel.configureDuressPin(pin, mode) },
-                                onUpdateDuressMode = { viewModel.updateDuressActionMode(it) },
-                                onRemoveDuressPin = { viewModel.removeDuressPin() },
-                                onRequestDeviceAdmin = {
-                                    val app = activity.application as DmsApplication
-                                    deviceAdminLauncher.launch(app.protectionEngine.createEnableDeviceAdminIntent())
-                                },
-                                onExecuteAuthorizedDeviceWipe = { token ->
-                                    viewModel.triggerAuthorizedDeviceWipe(token)
-                                },
-                                onRotateMasterKey = { viewModel.rotateVaultMasterKey() }
-                            )
-                        }
                     }
                 }
             }
         }
 
-        // OLED App-Switcher / Focus-Loss Privacy Curtain (covers entire window across Android 8.0-16)
+        // OLED App-Switcher / Focus-Loss Privacy Curtain
         if (state.policy.hideInAppSwitcherEnabled && (isLifecyclePaused || !isWindowFocused)) {
             Box(
                 modifier = Modifier
@@ -871,7 +825,7 @@ private fun DmsRootApp(
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "PROTECTED SESSION",
+                        text = "PRIVATE VAULT",
                         color = DmsTextMuted,
                         fontFamily = IbmPlexMonoFontFamily,
                         fontWeight = FontWeight.Medium,

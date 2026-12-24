@@ -1,12 +1,15 @@
 package io.github.c2k27.dms.ui.screens
 
 import android.net.Uri
+import android.os.SystemClock
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,6 +32,7 @@ import androidx.compose.material.icons.automirrored.filled.NoteAdd
 import androidx.compose.material.icons.automirrored.outlined.InsertDriveFile
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.Fingerprint
@@ -42,6 +46,7 @@ import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.LockOpen
+import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.AlertDialog
@@ -67,10 +72,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.c2k27.dms.core.crypto.BiometricStatus
+import io.github.c2k27.dms.core.protection.StealthMultiTapDetector
 import io.github.c2k27.dms.core.storage.VaultCategoryFilter
 import io.github.c2k27.dms.core.storage.VaultItem
 import io.github.c2k27.dms.ui.DmsUiState
@@ -107,6 +114,7 @@ fun VaultScreen(
     onConfigurePin: (String) -> Unit,
     onUnlockWithPin: (String) -> Unit,
     onRequestBiometricUnlock: () -> Unit,
+    onStealthDuressLogoTriggered: () -> Unit,
     onLockVault: () -> Unit,
     onImportUri: (Uri) -> Unit,
     onPrepareCameraCapture: () -> Pair<File, Uri>,
@@ -124,6 +132,8 @@ fun VaultScreen(
     onExportDecryptedItem: (VaultItem, Uri) -> Unit,
     onEraseSingleItem: (VaultItem) -> Unit,
     onEraseEntireVault: () -> Unit,
+    onOpenBackupScreen: () -> Unit,
+    onDismissQuickSetup: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     if (!state.sessionActive) {
@@ -132,6 +142,7 @@ fun VaultScreen(
             onConfigurePin = onConfigurePin,
             onUnlockWithPin = onUnlockWithPin,
             onRequestBiometricUnlock = onRequestBiometricUnlock,
+            onStealthDuressLogoTriggered = onStealthDuressLogoTriggered,
             modifier = modifier
         )
         return
@@ -222,6 +233,13 @@ fun VaultScreen(
         }
     }
 
+    val pinDone = state.policy.pinConfigured
+    val hasItemDone = state.vaultItems.isNotEmpty()
+    val hasBackupDone = state.policy.lastBackupTimestamp > 0L
+    val showQuickSetup = !state.policy.quickSetupDismissed &&
+        !state.isDecoySession &&
+        !(pinDone && hasItemDone && hasBackupDone)
+
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 20.dp),
@@ -237,7 +255,7 @@ fun VaultScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Incoming Share Queue",
+                            text = "Shared Files Ready",
                             style = MaterialTheme.typography.titleMedium,
                             color = DmsTextPrimary
                         )
@@ -248,20 +266,19 @@ fun VaultScreen(
                     }
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "Confirm to strip EXIF and metadata and encrypt these shared item(s) directly into the vault, or discard from RAM.",
+                        text = "Save these shared items privately into your vault, or discard them.",
                         style = MaterialTheme.typography.bodySmall,
                         color = DmsTextSecondary
                     )
                     Spacer(modifier = Modifier.height(10.dp))
                     state.pendingSharedItems.take(4).forEach { share ->
                         val desc = when (share) {
-                            is PendingShareItem.SharedUri -> "FILE · ${share.mimeType}"
-                            is PendingShareItem.SharedText -> "TEXT NOTE · ${share.title}"
+                            is PendingShareItem.SharedUri -> "File · ${friendlyTypeLabel(share.mimeType)}"
+                            is PendingShareItem.SharedText -> "Note · ${share.title}"
                         }
                         Text(
                             text = "• $desc",
-                            fontFamily = IbmPlexMonoFontFamily,
-                            fontSize = 11.sp,
+                            style = MaterialTheme.typography.bodySmall,
                             color = DmsTextPrimary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -269,9 +286,8 @@ fun VaultScreen(
                     }
                     if (state.pendingSharedItems.size > 4) {
                         Text(
-                            text = "+ ${state.pendingSharedItems.size - 4} more item(s)",
-                            fontFamily = IbmPlexMonoFontFamily,
-                            fontSize = 11.sp,
+                            text = "+ ${state.pendingSharedItems.size - 4} more",
+                            style = MaterialTheme.typography.bodySmall,
                             color = DmsTextMuted
                         )
                     }
@@ -281,7 +297,7 @@ fun VaultScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         DmsPrimaryButton(
-                            text = "Encrypt into Vault",
+                            text = "Save to Vault",
                             onClick = onImportPendingShares,
                             enabled = !state.isBusy,
                             testTag = "vault_import_shares_button",
@@ -299,7 +315,21 @@ fun VaultScreen(
             }
         }
 
-        // Editorial Unlocked Vault Header + Primary Controls
+        // Compact 3-Step Quick Setup Guide for new users
+        if (showQuickSetup) {
+            item(key = "vault_quick_setup") {
+                QuickSetupGuideCard(
+                    pinDone = pinDone,
+                    hasItemDone = hasItemDone,
+                    hasBackupDone = hasBackupDone,
+                    onAddFile = { importLauncher.launch(arrayOf("*/*")) },
+                    onOpenBackup = onOpenBackupScreen,
+                    onDismiss = onDismissQuickSetup
+                )
+            }
+        }
+
+        // Clean Vault Header & Everyday Action Bar
         item(key = "vault_header_controls") {
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Row(
@@ -309,22 +339,25 @@ fun VaultScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "VAULT SESSION ACTIVE",
+                            text = "PRIVATE VAULT",
                             style = MaterialTheme.typography.labelMedium,
                             color = DmsEmerald
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "Encrypted Vault",
+                            text = "Your Files",
                             style = MaterialTheme.typography.headlineMedium,
                             color = DmsTextPrimary
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = "${state.vaultItems.size} sealed object(s) · randomized filenames",
-                            fontFamily = IbmPlexMonoFontFamily,
-                            fontSize = 11.sp,
-                            color = DmsTextMuted
+                            text = when (state.vaultItems.size) {
+                                0 -> "No files saved yet"
+                                1 -> "1 encrypted item on this phone"
+                                else -> "${state.vaultItems.size} encrypted items on this phone"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = DmsTextSecondary
                         )
                     }
                     StatusBadge(text = "UNLOCKED", tone = BadgeTone.EMERALD)
@@ -335,7 +368,7 @@ fun VaultScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     DmsPrimaryButton(
-                        text = "Import",
+                        text = "Add File",
                         icon = Icons.Filled.Add,
                         onClick = { importLauncher.launch(arrayOf("*/*")) },
                         enabled = !state.isBusy,
@@ -368,7 +401,11 @@ fun VaultScreen(
                             .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                             .testTag("vault_camera_button")
                     ) {
-                        Icon(Icons.Filled.CameraAlt, contentDescription = "Direct vault camera", modifier = Modifier.size(18.dp))
+                        Icon(
+                            Icons.Filled.CameraAlt,
+                            contentDescription = "Take private photo",
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
                     OutlinedButton(
                         onClick = onLockVault,
@@ -383,20 +420,17 @@ fun VaultScreen(
                             .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                             .testTag("vault_lock_now_button")
                     ) {
-                        Icon(Icons.Filled.Lock, contentDescription = "Lock vault", modifier = Modifier.size(18.dp))
+                        Icon(
+                            Icons.Filled.Lock,
+                            contentDescription = "Lock vault",
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
                 }
-
-                DmsNoticeBanner(
-                    icon = Icons.Outlined.Info,
-                    title = "COPY-ONLY IMPORT · ZERO-GALLERY CAMERA",
-                    body = "Importing copies files into the encrypted vault and strips EXIF/GPS/document metadata before AES-256-GCM sealing. Direct Camera captures write only to private cache, scrub EXIF, seal, and shred the temp file, never touching DCIM/Gallery.",
-                    tone = BadgeTone.AMBER
-                )
             }
         }
 
-        // In-Memory Search & Category Filter Bar
+        // Search & Filter Bar (only when items exist)
         if (state.vaultItems.isNotEmpty()) {
             item(key = "vault_search_filter") {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -406,7 +440,7 @@ fun VaultScreen(
                         shape = RoundedCornerShape(12.dp),
                         placeholder = {
                             Text(
-                                text = "Search names, folders, tags, or aliases in memory",
+                                text = "Search files, folders, or tags",
                                 color = DmsTextMuted,
                                 style = MaterialTheme.typography.bodySmall
                             )
@@ -466,7 +500,7 @@ fun VaultScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             DmsChip(
-                                label = "ALL FOLDERS",
+                                label = "All Folders",
                                 selected = state.vaultFolderFilter == null,
                                 onClick = { onFolderFilterChange(null) },
                                 testTag = "vault_folder_chip_all"
@@ -492,16 +526,19 @@ fun VaultScreen(
             }
         }
 
+        // File List or Friendly Empty State
         item(key = "vault_list_section") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SectionHeader(
-                    title = "Sealed Objects",
-                    trailing = if (state.vaultItems.size != filteredItems.size) {
-                        "${filteredItems.size}/${state.vaultItems.size} SHOWN"
-                    } else {
-                        "AES-256-GCM DEK"
-                    }
-                )
+                if (state.vaultItems.isNotEmpty()) {
+                    SectionHeader(
+                        title = "Saved Items",
+                        trailing = if (state.vaultItems.size != filteredItems.size) {
+                            "${filteredItems.size} OF ${state.vaultItems.size}"
+                        } else {
+                            "${state.vaultItems.size} TOTAL"
+                        }
+                    )
+                }
 
                 if (state.vaultItems.isEmpty()) {
                     DmsCard {
@@ -515,17 +552,17 @@ fun VaultScreen(
                                 imageVector = Icons.Outlined.LockOpen,
                                 contentDescription = "Empty vault",
                                 tint = DmsTextMuted,
-                                modifier = Modifier.size(28.dp)
+                                modifier = Modifier.size(30.dp)
                             )
                             Spacer(modifier = Modifier.height(10.dp))
                             Text(
-                                text = "Vault is empty",
+                                text = "Your vault is empty",
                                 style = MaterialTheme.typography.titleMedium,
                                 color = DmsTextPrimary
                             )
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
-                                text = "Import photos, videos, PDFs, or write encrypted notes directly inside DMS. Each object gets its own 256-bit key wrapped by AndroidKeyStore.",
+                                text = "Add photos, documents, videos, or private notes. Files are copied in with location data stripped, and camera photos never appear in your phone gallery.",
                                 color = DmsTextSecondary,
                                 style = MaterialTheme.typography.bodySmall
                             )
@@ -534,13 +571,13 @@ fun VaultScreen(
                 } else if (filteredItems.isEmpty()) {
                     DmsCard {
                         Text(
-                            text = "No matching objects",
+                            text = "No matching files",
                             style = MaterialTheme.typography.titleSmall,
                             color = DmsTextPrimary
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "Clear the search query or switch category filter to view all ${state.vaultItems.size} sealed object(s).",
+                            text = "Try clearing your search or switching filters to see all ${state.vaultItems.size} item(s).",
                             color = DmsTextSecondary,
                             style = MaterialTheme.typography.bodySmall
                         )
@@ -574,7 +611,7 @@ fun VaultScreen(
         if (state.vaultItems.isNotEmpty()) {
             item(key = "vault_erase_all_footer") {
                 DmsDestructiveButton(
-                    text = "Cryptographic Full-Vault Erasure",
+                    text = "Erase All Vault Files",
                     icon = Icons.Filled.DeleteForever,
                     onClick = { showEraseAllDialog = true },
                     testTag = "vault_erase_all_button",
@@ -584,7 +621,7 @@ fun VaultScreen(
         }
     }
 
-    // Per-file Cryptographic Erasure Dialog
+    // Single-file Delete Dialog
     itemToErase?.let { target ->
         AlertDialog(
             onDismissRequest = { itemToErase = null },
@@ -592,21 +629,21 @@ fun VaultScreen(
             shape = RoundedCornerShape(16.dp),
             title = {
                 Text(
-                    text = "Erase Vault Object",
+                    text = "Delete File Permanently?",
                     color = DmsCrimson,
                     style = MaterialTheme.typography.titleLarge
                 )
             },
             text = {
                 Text(
-                    text = "Permanently destroy the per-file encryption key and overwrite '${target.displayLabel}' (${target.entity.opaqueAlias}) inside DMS? External originals outside DMS are not affected.",
+                    text = "This permanently destroys '${target.displayLabel}' and its encryption key inside DMS. Any original copy outside DMS is not affected.",
                     color = DmsTextPrimary,
                     style = MaterialTheme.typography.bodySmall
                 )
             },
             confirmButton = {
                 DmsDestructiveButton(
-                    text = "Erase Key & Blob",
+                    text = "Delete Forever",
                     filled = true,
                     onClick = {
                         onEraseSingleItem(target)
@@ -628,7 +665,7 @@ fun VaultScreen(
         )
     }
 
-    // Full-vault Cryptographic Erasure Dialog
+    // Full-vault Erase Dialog
     if (showEraseAllDialog) {
         AlertDialog(
             onDismissRequest = { showEraseAllDialog = false },
@@ -636,7 +673,7 @@ fun VaultScreen(
             shape = RoundedCornerShape(16.dp),
             title = {
                 Text(
-                    text = "Full-Vault Cryptographic Erasure",
+                    text = "Erase All Vault Files?",
                     color = DmsCrimson,
                     style = MaterialTheme.typography.titleLarge
                 )
@@ -646,13 +683,13 @@ fun VaultScreen(
                     if (!state.policy.isBackupRecent) {
                         DmsNoticeBanner(
                             icon = Icons.Filled.Warning,
-                            title = "NO RECENT BACKUP DETECTED",
-                            body = "Export a verified .dmsvault backup first if you need to recover these files later.",
+                            title = "NO RECENT BACKUP",
+                            body = "Save an offline backup first if you ever want to restore these files.",
                             tone = BadgeTone.CRIMSON
                         )
                     }
                     Text(
-                        text = "Destroys the AndroidKeyStore master key and purges all ${state.vaultItems.size} encrypted file(s) from DMS immediately. This cannot be undone.",
+                        text = "This permanently destroys your local encryption keys and all ${state.vaultItems.size} file(s) in DMS. This cannot be undone.",
                         color = DmsTextPrimary,
                         style = MaterialTheme.typography.bodySmall
                     )
@@ -660,7 +697,7 @@ fun VaultScreen(
             },
             confirmButton = {
                 DmsDestructiveButton(
-                    text = "Destroy Master Key",
+                    text = "Erase Everything",
                     filled = true,
                     onClick = {
                         showEraseAllDialog = false
@@ -682,7 +719,7 @@ fun VaultScreen(
         )
     }
 
-    // Encrypted Metadata Edit Dialog (Rename + Encrypted Folder + Tags)
+    // Rename, Folder & Tags Dialog
     itemToEdit?.let { target ->
         EditVaultItemMetadataDialog(
             item = target,
@@ -697,16 +734,141 @@ fun VaultScreen(
 }
 
 @Composable
+private fun QuickSetupGuideCard(
+    pinDone: Boolean,
+    hasItemDone: Boolean,
+    hasBackupDone: Boolean,
+    onAddFile: () -> Unit,
+    onOpenBackup: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val completed = listOf(pinDone, hasItemDone, hasBackupDone).count { it }
+    DmsCard(activeFocus = true, modifier = Modifier.testTag("vault_quick_setup_card")) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "QUICK SETUP ($completed/3)",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = DmsEmerald
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = "Get protected in 3 quick steps",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = DmsTextPrimary
+                )
+            }
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier
+                    .defaultMinSize(minHeight = 48.dp)
+                    .testTag("vault_quick_setup_dismiss")
+            ) {
+                Text(
+                    text = "Dismiss",
+                    color = DmsTextSecondary,
+                    fontFamily = IbmPlexSansFontFamily,
+                    fontSize = 13.sp
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        QuickSetupStepRow(
+            done = pinDone,
+            title = "1. Create your vault PIN",
+            actionLabel = null,
+            onAction = null
+        )
+        HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp), thickness = 0.75.dp, color = DmsHairline)
+        QuickSetupStepRow(
+            done = hasItemDone,
+            title = "2. Add your first file or note",
+            actionLabel = if (!hasItemDone) "Add File" else null,
+            onAction = if (!hasItemDone) onAddFile else null,
+            actionTag = "quick_setup_add_file"
+        )
+        HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp), thickness = 0.75.dp, color = DmsHairline)
+        QuickSetupStepRow(
+            done = hasBackupDone,
+            title = "3. Save an offline backup",
+            actionLabel = if (!hasBackupDone) "Back Up" else null,
+            onAction = if (!hasBackupDone) onOpenBackup else null,
+            actionTag = "quick_setup_open_backup"
+        )
+    }
+}
+
+@Composable
+private fun QuickSetupStepRow(
+    done: Boolean,
+    title: String,
+    actionLabel: String?,
+    onAction: (() -> Unit)?,
+    actionTag: String? = null
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 48.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(
+            modifier = Modifier.weight(1f),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Icon(
+                imageVector = if (done) Icons.Filled.CheckCircle else Icons.Outlined.RadioButtonUnchecked,
+                contentDescription = if (done) "Completed" else "Pending",
+                tint = if (done) DmsEmerald else DmsTextMuted,
+                modifier = Modifier.size(18.dp)
+            )
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (done) DmsTextMuted else DmsTextPrimary,
+                textDecoration = if (done) TextDecoration.LineThrough else TextDecoration.None
+            )
+        }
+        if (actionLabel != null && onAction != null) {
+            TextButton(
+                onClick = onAction,
+                modifier = (if (actionTag != null) Modifier.testTag(actionTag) else Modifier)
+                    .defaultMinSize(minHeight = 48.dp)
+            ) {
+                Text(
+                    text = actionLabel,
+                    color = DmsEmerald,
+                    fontFamily = IbmPlexSansFontFamily,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 13.sp
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun VaultAuthGate(
     state: DmsUiState,
     onConfigurePin: (String) -> Unit,
     onUnlockWithPin: (String) -> Unit,
     onRequestBiometricUnlock: () -> Unit,
+    onStealthDuressLogoTriggered: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var pinInput by remember { mutableStateOf("") }
     var confirmPinInput by remember { mutableStateOf("") }
     var localError by remember { mutableStateOf<String?>(null) }
+    val stealthTapDetector = remember { StealthMultiTapDetector() }
+    val stealthInteractionSource = remember { MutableInteractionSource() }
 
     Box(
         modifier = modifier
@@ -719,25 +881,44 @@ private fun VaultAuthGate(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                DmsLogoMark(size = 40.dp)
-                Spacer(modifier = Modifier.height(4.dp))
+                // Stealth 7-tap duress target: 48dp accessible touch area, zero ripple or counter
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clickable(
+                            interactionSource = stealthInteractionSource,
+                            indication = null
+                        ) {
+                            if (state.policy.duressLogoTapGestureEnabled &&
+                                stealthTapDetector.recordTap(SystemClock.elapsedRealtime())
+                            ) {
+                                pinInput = ""
+                                confirmPinInput = ""
+                                localError = null
+                                onStealthDuressLogoTriggered()
+                            }
+                        }
+                        .testTag("vault_lock_logo_stealth_target"),
+                    contentAlignment = Alignment.CenterStart
+                ) {
+                    DmsLogoMark(size = 40.dp)
+                }
+
+                Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = if (state.policy.pinConfigured) "Vault Locked" else "Create Local PIN",
+                    text = if (state.policy.pinConfigured) "Unlock Vault" else "Create Your PIN",
                     style = MaterialTheme.typography.displaySmall,
                     color = DmsTextPrimary
                 )
                 Text(
-                    text = "${state.vaultFileCount} SEALED OBJECT(S) · ZERO-KNOWLEDGE LOCAL AUTH",
-                    fontFamily = IbmPlexMonoFontFamily,
-                    fontSize = 11.sp,
-                    letterSpacing = 0.7.sp,
-                    color = DmsTextMuted
-                )
-                Text(
                     text = if (state.policy.pinConfigured) {
-                        "Authenticate to establish an in-memory vault session. Filenames and keys stay encrypted while locked."
+                        if (state.vaultFileCount == 0) {
+                            "Your files stay encrypted and offline on this phone."
+                        } else {
+                            "${state.vaultFileCount} private item(s) locked on this phone."
+                        }
                     } else {
-                        "Set a local DMS PIN stored only as a salted PBKDF2-HMAC-SHA256 digest. No accounts or cloud credentials."
+                        "Choose a 4 to 16 digit PIN to lock your private files. Everything stays offline on this phone with no accounts."
                     },
                     color = DmsTextSecondary,
                     style = MaterialTheme.typography.bodyMedium
@@ -749,8 +930,8 @@ private fun VaultAuthGate(
             if (state.pendingSharedItems.isNotEmpty()) {
                 DmsNoticeBanner(
                     icon = Icons.Outlined.Info,
-                    title = "${state.pendingSharedItems.size} SHARED ITEM(S) QUEUED IN RAM",
-                    body = "Unlock the vault to inspect and encrypt the incoming shared item(s), or discard them.",
+                    title = "${state.pendingSharedItems.size} SHARED ITEM(S) WAITING",
+                    body = "Unlock to save your shared files into the vault.",
                     tone = BadgeTone.EMERALD
                 )
             }
@@ -758,8 +939,8 @@ private fun VaultAuthGate(
             if (lockoutActive) {
                 DmsNoticeBanner(
                     icon = Icons.Filled.Warning,
-                    title = "PIN BACKOFF · ${DmsFormatters.formatCountdown(state.pinLockoutRemainingMs)}",
-                    body = "Repeated invalid PIN attempts triggered exponential lockout. Wait for the timer or use biometrics if enabled.",
+                    title = "TOO MANY ATTEMPTS · WAIT ${DmsFormatters.formatCountdown(state.pinLockoutRemainingMs)}",
+                    body = "PIN entry is temporarily paused after repeated wrong tries. Wait for the countdown or use biometrics if enabled.",
                     tone = BadgeTone.AMBER
                 )
             }
@@ -777,7 +958,7 @@ private fun VaultAuthGate(
                     shape = RoundedCornerShape(10.dp),
                     label = {
                         Text(
-                            if (state.policy.pinConfigured) "DMS PIN" else "New DMS PIN (4-16 digits)",
+                            if (state.policy.pinConfigured) "Enter PIN" else "Choose a PIN (4 to 16 digits)",
                             style = MaterialTheme.typography.bodySmall
                         )
                     },
@@ -801,7 +982,7 @@ private fun VaultAuthGate(
                             }
                         },
                         shape = RoundedCornerShape(10.dp),
-                        label = { Text("Confirm DMS PIN", style = MaterialTheme.typography.bodySmall) },
+                        label = { Text("Confirm PIN", style = MaterialTheme.typography.bodySmall) },
                         singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
@@ -820,10 +1001,9 @@ private fun VaultAuthGate(
                 if (state.policy.failedAuthCount > 0 && !lockoutActive) {
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = "Failed authentication attempts recorded: ${state.policy.failedAuthCount}",
+                        text = "Wrong PIN attempts: ${state.policy.failedAuthCount}",
                         color = DmsAmber,
-                        fontFamily = IbmPlexMonoFontFamily,
-                        fontSize = 11.sp
+                        style = MaterialTheme.typography.bodySmall
                     )
                 }
 
@@ -831,9 +1011,9 @@ private fun VaultAuthGate(
 
                 DmsPrimaryButton(
                     text = when {
-                        lockoutActive -> "Locked out (${DmsFormatters.formatCountdown(state.pinLockoutRemainingMs)})"
-                        state.policy.pinConfigured -> "Unlock with PIN"
-                        else -> "Set PIN & Open Vault"
+                        lockoutActive -> "Wait ${DmsFormatters.formatCountdown(state.pinLockoutRemainingMs)}"
+                        state.policy.pinConfigured -> "Unlock"
+                        else -> "Create PIN & Open"
                     },
                     onClick = {
                         if (state.policy.pinConfigured) {
@@ -841,8 +1021,8 @@ private fun VaultAuthGate(
                             pinInput = ""
                         } else {
                             when {
-                                pinInput.length < 4 -> localError = "PIN must be at least 4 digits."
-                                pinInput != confirmPinInput -> localError = "PIN entries do not match."
+                                pinInput.length < 4 -> localError = "Please enter at least 4 digits."
+                                pinInput != confirmPinInput -> localError = "PINs do not match."
                                 else -> {
                                     onConfigurePin(pinInput)
                                     pinInput = ""
@@ -862,7 +1042,7 @@ private fun VaultAuthGate(
                 ) {
                     Spacer(modifier = Modifier.height(10.dp))
                     DmsSecondaryButton(
-                        text = "Unlock with Biometrics",
+                        text = "Unlock with Fingerprint / Face",
                         icon = Icons.Filled.Fingerprint,
                         onClick = onRequestBiometricUnlock,
                         testTag = "vault_biometric_button",
@@ -904,7 +1084,7 @@ private fun VaultItemRow(
             ) {
                 Icon(
                     imageVector = fileIcon,
-                    contentDescription = item.mimeType,
+                    contentDescription = friendlyTypeLabel(item.mimeType),
                     tint = DmsTextPrimary,
                     modifier = Modifier.size(19.dp)
                 )
@@ -920,10 +1100,9 @@ private fun VaultItemRow(
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = "${item.entity.opaqueAlias} · ${DmsFormatters.formatBytes(item.entity.sizeBytes)} · ${item.sanitizationCode}",
+                    text = "${friendlyTypeLabel(item.mimeType)} · ${DmsFormatters.formatBytes(item.entity.sizeBytes)}",
                     color = DmsTextSecondary,
-                    fontFamily = IbmPlexMonoFontFamily,
-                    fontSize = 10.5.sp,
+                    style = MaterialTheme.typography.bodySmall,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -934,7 +1113,7 @@ private fun VaultItemRow(
             ) {
                 Icon(
                     imageVector = Icons.Outlined.Edit,
-                    contentDescription = "Edit label, folder, and tags",
+                    contentDescription = "Rename or organize item",
                     tint = DmsTextSecondary,
                     modifier = Modifier.size(18.dp)
                 )
@@ -942,7 +1121,7 @@ private fun VaultItemRow(
         }
 
         if (item.folder.isNotBlank() || item.tags.isNotEmpty()) {
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(8.dp))
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -956,7 +1135,7 @@ private fun VaultItemRow(
                             .clip(RoundedCornerShape(6.dp))
                             .background(DmsEmerald.copy(alpha = 0.12f))
                             .border(0.75.dp, DmsEmerald.copy(alpha = 0.35f), RoundedCornerShape(6.dp))
-                            .padding(horizontal = 7.dp, vertical = 3.dp),
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
@@ -969,8 +1148,8 @@ private fun VaultItemRow(
                         Text(
                             text = item.folder,
                             color = DmsEmerald,
-                            fontFamily = IbmPlexMonoFontFamily,
-                            fontSize = 10.sp,
+                            fontFamily = IbmPlexSansFontFamily,
+                            fontSize = 11.sp,
                             fontWeight = FontWeight.Medium
                         )
                     }
@@ -981,26 +1160,18 @@ private fun VaultItemRow(
                             .clip(RoundedCornerShape(6.dp))
                             .background(DmsSurfaceRecessed)
                             .border(0.75.dp, DmsHairline, RoundedCornerShape(6.dp))
-                            .padding(horizontal = 7.dp, vertical = 3.dp)
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
                     ) {
                         Text(
                             text = "#$tag",
                             color = DmsTextSecondary,
-                            fontFamily = IbmPlexMonoFontFamily,
-                            fontSize = 10.sp
+                            fontFamily = IbmPlexSansFontFamily,
+                            fontSize = 11.sp
                         )
                     }
                 }
             }
         }
-
-        Spacer(modifier = Modifier.height(6.dp))
-        Text(
-            text = "SHA ${item.entity.sha256Hash.take(12)} · ${if (item.entity.cryptoFormatVersion >= 2) "AAD-V2" else "V1"} · ${item.entity.encryptedFileName.take(16)}...",
-            color = DmsTextMuted,
-            fontFamily = IbmPlexMonoFontFamily,
-            fontSize = 10.sp
-        )
 
         Spacer(modifier = Modifier.height(10.dp))
 
@@ -1008,13 +1179,8 @@ private fun VaultItemRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            val openLabel = if (item.mimeType.startsWith("image/") || item.mimeType.startsWith("text/") || item.mimeType.contains("pdf")) {
-                "Open"
-            } else {
-                "View"
-            }
             DmsSecondaryButton(
-                text = openLabel,
+                text = "Open",
                 icon = Icons.Outlined.Visibility,
                 onClick = onPreview,
                 testTag = "vault_item_view_${item.entity.opaqueAlias}",
@@ -1028,7 +1194,7 @@ private fun VaultItemRow(
                 modifier = Modifier.weight(1f)
             )
             DmsDestructiveButton(
-                text = "Erase",
+                text = "Delete",
                 icon = Icons.Filled.DeleteForever,
                 onClick = onErase,
                 testTag = "vault_item_erase_${item.entity.opaqueAlias}",
@@ -1061,7 +1227,7 @@ private fun EditVaultItemMetadataDialog(
         shape = RoundedCornerShape(16.dp),
         title = {
             Text(
-                text = "Edit Encrypted Metadata",
+                text = "Rename & Organize",
                 style = MaterialTheme.typography.titleLarge,
                 color = DmsTextPrimary
             )
@@ -1069,14 +1235,14 @@ private fun EditVaultItemMetadataDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    text = "Label, folder, and tags are sealed inside AES-256-GCM metadata and never stored as plaintext in SQLite.",
+                    text = "File names, folders, and tags stay encrypted when your vault is locked.",
                     color = DmsTextSecondary,
                     style = MaterialTheme.typography.bodySmall
                 )
                 OutlinedTextField(
                     value = labelInput,
                     onValueChange = { if (it.length <= 120) labelInput = it },
-                    label = { Text("Display label", fontFamily = IbmPlexSansFontFamily) },
+                    label = { Text("File name", fontFamily = IbmPlexSansFontFamily) },
                     singleLine = true,
                     shape = RoundedCornerShape(10.dp),
                     colors = dmsTextFieldColors(),
@@ -1087,7 +1253,7 @@ private fun EditVaultItemMetadataDialog(
                 OutlinedTextField(
                     value = folderInput,
                     onValueChange = { if (it.length <= 40) folderInput = it },
-                    label = { Text("Encrypted folder (optional)", fontFamily = IbmPlexSansFontFamily) },
+                    label = { Text("Folder (optional)", fontFamily = IbmPlexSansFontFamily) },
                     singleLine = true,
                     shape = RoundedCornerShape(10.dp),
                     colors = dmsTextFieldColors(),
@@ -1115,7 +1281,7 @@ private fun EditVaultItemMetadataDialog(
                 OutlinedTextField(
                     value = tagsInput,
                     onValueChange = { if (it.length <= 160) tagsInput = it },
-                    label = { Text("Encrypted tags (comma-separated)", fontFamily = IbmPlexSansFontFamily) },
+                    label = { Text("Tags (comma-separated)", fontFamily = IbmPlexSansFontFamily) },
                     placeholder = { Text("passport, backup, urgent", color = DmsTextMuted) },
                     singleLine = true,
                     shape = RoundedCornerShape(10.dp),
@@ -1124,11 +1290,17 @@ private fun EditVaultItemMetadataDialog(
                         .fillMaxWidth()
                         .testTag("vault_edit_tags_input")
                 )
+                Text(
+                    text = "ID ${item.entity.opaqueAlias} · SHA ${item.entity.sha256Hash.take(12)}",
+                    color = DmsTextMuted,
+                    fontFamily = IbmPlexMonoFontFamily,
+                    fontSize = 10.sp
+                )
             }
         },
         confirmButton = {
             DmsPrimaryButton(
-                text = "Save Metadata",
+                text = "Save",
                 enabled = labelInput.isNotBlank(),
                 onClick = {
                     val parsedTags = tagsInput.split(",")
@@ -1150,4 +1322,15 @@ private fun EditVaultItemMetadataDialog(
             }
         }
     )
+}
+
+private fun friendlyTypeLabel(mimeType: String): String {
+    val m = mimeType.lowercase()
+    return when {
+        m.startsWith("image/") -> "Photo"
+        m.startsWith("video/") -> "Video"
+        m.startsWith("text/") -> "Note"
+        m.contains("pdf") -> "PDF"
+        else -> "File"
+    }
 }

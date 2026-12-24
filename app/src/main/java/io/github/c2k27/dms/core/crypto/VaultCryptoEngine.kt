@@ -127,10 +127,14 @@ class VaultCryptoEngine(
 
     fun ensureMasterKey(): SecretKey = keyStoreManager.getOrCreateVaultMasterKey()
 
+    fun ensureAuditKey(): SecretKey = keyStoreManager.getOrCreateAuditKey()
+
     fun destroyMasterKey(): Boolean {
         clearSessionKeys()
         return keyStoreManager.destroyVaultMasterKey()
     }
+
+    fun destroyAuditKey(): Boolean = keyStoreManager.destroyAuditKey()
 
     /**
      * Encrypts [inputStream] into [destinationFile] using a fresh per-file AES-256-GCM key,

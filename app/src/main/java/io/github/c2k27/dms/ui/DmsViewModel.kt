@@ -42,6 +42,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.File
 import java.util.Arrays
+import java.util.concurrent.atomic.AtomicBoolean
 
 sealed class PendingShareItem {
     data class SharedUri(val uri: Uri, val mimeType: String) : PendingShareItem()
@@ -76,6 +77,8 @@ data class DmsUiState(
     val vaultFolderFilter: String? = null,
     val pendingSharedItems: List<PendingShareItem> = emptyList(),
     val connectedHardwareDevices: List<ConnectedHardwareDevice> = emptyList(),
+    val isDuressGestureDryRunActive: Boolean = false,
+    val stealthOpenVaultNonce: Long = 0L,
     val isBusy: Boolean = false
 ) {
     val availableVaultFolders: List<String>
@@ -125,6 +128,9 @@ class DmsViewModel(application: Application) : AndroidViewModel(application) {
     private val vaultFolderFilterFlow = MutableStateFlow<String?>(null)
     private val pendingSharedItemsFlow = MutableStateFlow<List<PendingShareItem>>(emptyList())
     private val connectedHardwareFlow = MutableStateFlow<List<ConnectedHardwareDevice>>(emptyList())
+    private val duressDryRunActiveFlow = MutableStateFlow(false)
+    private val stealthOpenVaultNonceFlow = MutableStateFlow(0L)
+    private val stealthWipeInProgress = AtomicBoolean(false)
 
     private val auxiliaryFlow = combine(
         securityChecksFlow,
@@ -146,14 +152,22 @@ class DmsViewModel(application: Application) : AndroidViewModel(application) {
         VaultUiSnapshot(decoy, viewer, query, category, folder, pendingShares)
     }
 
+    private val hardwareAndDuressFlow = combine(
+        connectedHardwareFlow,
+        duressDryRunActiveFlow,
+        stealthOpenVaultNonceFlow
+    ) { hw, dryRun, stealthNonce ->
+        Triple(hw, dryRun, stealthNonce)
+    }
+
     private val transientFlow = combine(
         nowTicker,
         statusMessageFlow,
         previewUriFlow,
         busyFlow,
-        combine(vaultUiFlow, connectedHardwareFlow) { v, hw -> v to hw }
-    ) { now, msg, preview, busy, (vaultUi, hw) ->
-        TransientSnapshot(now, msg, preview, busy, vaultUi, hw)
+        combine(vaultUiFlow, hardwareAndDuressFlow) { v, hd -> v to hd }
+    ) { now, msg, preview, busy, (vaultUi, hd) ->
+        TransientSnapshot(now, msg, preview, busy, vaultUi, hd.first, hd.second, hd.third)
     }
 
     val uiState: StateFlow<DmsUiState> = combine(
@@ -199,6 +213,8 @@ class DmsViewModel(application: Application) : AndroidViewModel(application) {
             vaultFolderFilter = tr.vaultUi.folderFilter,
             pendingSharedItems = tr.vaultUi.pendingSharedItems,
             connectedHardwareDevices = tr.connectedHardware,
+            isDuressGestureDryRunActive = tr.isDuressGestureDryRunActive,
+            stealthOpenVaultNonce = tr.stealthOpenVaultNonce,
             isBusy = tr.isBusy
         )
     }.stateIn(
@@ -233,6 +249,87 @@ class DmsViewModel(application: Application) : AndroidViewModel(application) {
 
     fun consumePreviewUri() {
         previewUriFlow.value = null
+    }
+
+    fun dismissQuickSetupGuide() {
+        viewModelScope.launch {
+            app.preferences.updatePolicy { it.copy(quickSetupDismissed = true) }
+        }
+    }
+
+    fun setDuressGestureDryRunActive(active: Boolean) {
+        duressDryRunActiveFlow.value = active
+    }
+
+    fun setDuressLogoTapGestureEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            app.preferences.updatePolicy { it.copy(duressLogoTapGestureEnabled = enabled) }
+            app.auditEngine.recordEvent(
+                eventCode = "DURESS_GESTURE_CONFIG",
+                riskLevel = RiskLevel.LOW,
+                actionTaken = if (enabled) "LOGO_TAP_ARMED" else "LOGO_TAP_DISARMED",
+                detail = "Lock-screen emblem 7-tap stealth wipe ${if (enabled) "enabled" else "disabled"}."
+            )
+            statusMessageFlow.value = if (enabled) {
+                "Stealth 7-tap logo wipe is now armed."
+            } else {
+                "Stealth 7-tap logo wipe turned off."
+            }
+        }
+    }
+
+    fun setDuressShakeGestureEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            app.preferences.updatePolicy { it.copy(duressShakeGestureEnabled = enabled) }
+            app.auditEngine.recordEvent(
+                eventCode = "DURESS_GESTURE_CONFIG",
+                riskLevel = RiskLevel.LOW,
+                actionTaken = if (enabled) "SHAKE_ARMED" else "SHAKE_DISARMED",
+                detail = "Foreground shake-to-wipe gesture ${if (enabled) "enabled" else "disabled"}."
+            )
+            statusMessageFlow.value = if (enabled) {
+                "Shake-to-wipe gesture is now armed."
+            } else {
+                "Shake-to-wipe gesture turned off."
+            }
+        }
+    }
+
+    /**
+     * Zero-trace stealth duress wipe and clean Dead Man's Switch reset.
+     * Clears all keys, files, logs, alerts, and volatile state, preserves the user's primary PIN,
+     * and quietly opens an empty vault with zero warnings or snackbars.
+     */
+    fun triggerStealthDuressWipe() {
+        if (!stealthWipeInProgress.compareAndSet(false, true)) return
+        viewModelScope.launch {
+            try {
+                executeStealthDuressWipeInternal()
+            } finally {
+                stealthWipeInProgress.set(false)
+            }
+        }
+    }
+
+    private suspend fun executeStealthDuressWipeInternal() {
+        closeSecureViewer()
+        vaultSearchQueryFlow.value = ""
+        vaultCategoryFilterFlow.value = VaultCategoryFilter.ALL
+        vaultFolderFilterFlow.value = null
+        pendingSharedItemsFlow.value = emptyList()
+        statusMessageFlow.value = null
+        previewUriFlow.value = null
+        verificationReportFlow.value = null
+        restoreTestReportFlow.value = null
+        recoveryKeyFlow.value = null
+        simulationResultsFlow.value = emptyList()
+        decoySessionFlow.value = false
+
+        app.protectionEngine.executeStealthDuressWipeAndReset(
+            riskEngine = app.riskEngine,
+            openCleanEmptySession = true
+        )
+        stealthOpenVaultNonceFlow.value = stealthOpenVaultNonceFlow.value + 1L
     }
 
     fun refreshSecurityAssessment() {
@@ -462,14 +559,21 @@ class DmsViewModel(application: Application) : AndroidViewModel(application) {
             } else if (cfg.duressPinConfigured &&
                 app.cryptoEngine.verifyPin(pin, cfg.duressPinSaltBase64, cfg.duressPinHashBase64)
             ) {
-                // Coercion-safe silent handling: no warning snackbars or visible alert state.
-                closeSecureViewer()
+                // Coercion-safe silent handling: zero snackbars, zero red alerts.
                 if (cfg.duressActionMode == DuressActionMode.SILENT_CRYPTOGRAPHIC_ERASE) {
-                    app.protectionEngine.executeVaultCryptographicErasure("VAULT_SESSION_RESET")
+                    if (stealthWipeInProgress.compareAndSet(false, true)) {
+                        try {
+                            executeStealthDuressWipeInternal()
+                        } finally {
+                            stealthWipeInProgress.set(false)
+                        }
+                    }
                 } else {
+                    closeSecureViewer()
                     app.cryptoEngine.clearSessionKeys()
+                    statusMessageFlow.value = null
+                    decoySessionFlow.value = true
                 }
-                decoySessionFlow.value = true
             } else {
                 val nextFails = cfg.failedAuthCount + 1
                 val lockoutDuration = PinLockoutPolicy.computeLockoutDurationMs(nextFails)
@@ -1104,6 +1208,8 @@ class DmsViewModel(application: Application) : AndroidViewModel(application) {
         val previewUri: Pair<Uri, String>?,
         val isBusy: Boolean,
         val vaultUi: VaultUiSnapshot,
-        val connectedHardware: List<ConnectedHardwareDevice>
+        val connectedHardware: List<ConnectedHardwareDevice>,
+        val isDuressGestureDryRunActive: Boolean,
+        val stealthOpenVaultNonce: Long
     )
 }

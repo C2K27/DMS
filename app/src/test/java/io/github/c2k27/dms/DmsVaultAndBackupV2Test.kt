@@ -7,10 +7,16 @@ import io.github.c2k27.dms.core.audit.AuditEngine
 import io.github.c2k27.dms.core.crypto.KeyBackingType
 import io.github.c2k27.dms.core.crypto.VaultCryptoEngine
 import io.github.c2k27.dms.core.crypto.VaultKeyProvider
+import io.github.c2k27.dms.core.protection.ProtectionEngine
 import io.github.c2k27.dms.core.recovery.RecoveryEngine
+import io.github.c2k27.dms.core.risk.RiskAssessmentEngine
+import io.github.c2k27.dms.core.risk.SignalEvent
+import io.github.c2k27.dms.core.risk.SignalType
 import io.github.c2k27.dms.core.storage.DmsDatabase
 import io.github.c2k27.dms.core.storage.DmsPreferencesRepository
+import io.github.c2k27.dms.core.storage.RiskLevel
 import io.github.c2k27.dms.core.storage.VaultRepository
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
@@ -38,7 +44,7 @@ import javax.crypto.spec.PBEKeySpec
 import javax.crypto.spec.SecretKeySpec
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = android.app.Application::class)
+@Config(sdk = [36], application = android.app.Application::class)
 class DmsVaultAndBackupV2Test {
 
     private lateinit var context: Context
@@ -70,6 +76,10 @@ class DmsVaultAndBackupV2Test {
             return true
         }
         override fun getOrCreateAuditKey(): SecretKey = auditKey ?: gen().also { auditKey = it }
+        override fun destroyAuditKey(): Boolean {
+            auditKey = null
+            return true
+        }
         override fun hasVaultMasterKey(): Boolean = keys.containsKey(epoch)
         override fun destroyVaultMasterKey(): Boolean {
             keys.clear()
@@ -336,5 +346,93 @@ class DmsVaultAndBackupV2Test {
         val entity = db.vaultFileDao().getActiveFilesOnce().single()
         assertEquals("legacy_doc.txt", vaultRepo.decryptMetadata(entity).displayLabel)
         assertArrayEquals(fileBytes, vaultRepo.decryptToBytes(entity))
+    }
+
+    @Test
+    fun stealthDuressWipeDestroysAllKeysPurgesAuditLogsAndResetsDmsState() = runBlocking {
+        val prefs = DmsPreferencesRepository(context)
+        val riskEngine = RiskAssessmentEngine()
+        val protectionEngine = ProtectionEngine(
+            context = context,
+            cryptoEngine = cryptoEngine,
+            preferences = prefs,
+            vaultFileDao = db.vaultFileDao(),
+            auditEngine = auditEngine
+        )
+
+        // Seed primary PIN, rotated epoch-2 key, encrypted file, audit trail, risk signals, and alert state
+        val primaryPin = cryptoEngine.hashPin("918273")
+        vaultRepo.importDecryptedBytes(
+            originalName = "keys.txt",
+            mimeType = "text/plain",
+            bytes = "Top secret seed".toByteArray(Charsets.UTF_8),
+            folder = "Finance"
+        ).getOrThrow()
+        vaultRepo.rotateMasterKey(currentEpoch = 1).getOrThrow()
+        val oldEpoch2Key = keyProvider.getVaultMasterKeyForEpochOrNull(2)
+        val oldAuditKey = keyProvider.getOrCreateAuditKey()
+
+        riskEngine.evaluateSignals(
+            listOf(
+                SignalEvent(SignalType.AIRPLANE_MODE_ON),
+                SignalEvent(SignalType.USB_DATA_CONNECTED)
+            ),
+            SignalEvent(SignalType.USB_DATA_CONNECTED)
+        )
+        auditEngine.recordEvent("TEST_SENSITIVE", RiskLevel.HIGH, "LOCK_VAULT", "Prior security event")
+        prefs.updatePolicy { cfg ->
+            cfg.copy(
+                pinConfigured = true,
+                pinSaltBase64 = primaryPin.saltBase64,
+                pinHashBase64 = primaryPin.hashBase64,
+                masterKeyEpoch = 2,
+                failedAuthCount = 4,
+                pinLockoutUntilMillis = System.currentTimeMillis() + 60_000L,
+                airplaneStartedAtMillis = System.currentTimeMillis() - 30_000L,
+                lastBackupTimestamp = System.currentTimeMillis() - 10_000L,
+                lastBackupSha256 = "abcdef123456",
+                lastBackupFileCount = 1,
+                recoveryKeyFingerprint = "AA:BB:CC",
+                currentRiskLevel = RiskLevel.HIGH,
+                lastAttentionReason = "Suspicious USB host connected"
+            )
+        }
+
+        // Execute zero-trace stealth duress wipe and DMS reset
+        protectionEngine.executeStealthDuressWipeAndReset(
+            riskEngine = riskEngine,
+            openCleanEmptySession = true
+        )
+
+        // 1. Vault files, ciphertext blobs, and ALL audit logs (zero wipe entry!) must be gone
+        assertTrue(db.vaultFileDao().getActiveFilesOnce().isEmpty())
+        assertTrue(auditEngine.observeRecentRecords(50).first().isEmpty())
+        val vaultDir = java.io.File(context.filesDir, "dms_vault")
+        assertFalse(vaultDir.exists() && (vaultDir.listFiles()?.isNotEmpty() == true))
+
+        // 2. Old master key epoch 2 and old audit key destroyed; fresh epoch-1 keys provisioned & session open
+        assertEquals(1, cryptoEngine.getActiveMasterKeyEpoch())
+        assertTrue(cryptoEngine.isSessionActive())
+        assertTrue(keyProvider.getVaultMasterKeyForEpochOrNull(2) == null)
+        assertFalse(oldEpoch2Key?.encoded.contentEquals(keyProvider.getOrCreateVaultMasterKey().encoded))
+        assertFalse(oldAuditKey.encoded.contentEquals(keyProvider.getOrCreateAuditKey().encoded))
+
+        // 3. Primary PIN preserved while DMS alerts, timers, lockouts, and backup pointers reset cleanly
+        val after = prefs.getPolicySnapshot()
+        assertTrue(after.pinConfigured)
+        assertEquals(primaryPin.saltBase64, after.pinSaltBase64)
+        assertEquals(primaryPin.hashBase64, after.pinHashBase64)
+        assertTrue(cryptoEngine.verifyPin("918273", after.pinSaltBase64, after.pinHashBase64))
+        assertFalse(after.isVaultLocked)
+        assertEquals(1, after.masterKeyEpoch)
+        assertEquals(RiskLevel.LOW, after.currentRiskLevel)
+        assertEquals("", after.lastAttentionReason)
+        assertEquals(0, after.failedAuthCount)
+        assertEquals(0L, after.pinLockoutUntilMillis)
+        assertEquals(0L, after.airplaneStartedAtMillis)
+        assertEquals(0L, after.lastBackupTimestamp)
+        assertEquals("", after.lastBackupSha256)
+        assertEquals(0, after.lastBackupFileCount)
+        assertEquals("", after.recoveryKeyFingerprint)
     }
 }

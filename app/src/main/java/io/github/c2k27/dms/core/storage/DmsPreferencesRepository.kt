@@ -34,6 +34,8 @@ class DmsPreferencesRepository(private val context: Context) {
         val DURESS_PIN_SALT = stringPreferencesKey("duress_pin_salt")
         val DURESS_PIN_HASH = stringPreferencesKey("duress_pin_hash")
         val DURESS_ACTION_MODE = stringPreferencesKey("duress_action_mode")
+        val DURESS_LOGO_TAP_GESTURE_ENABLED = booleanPreferencesKey("duress_logo_tap_gesture_enabled")
+        val DURESS_SHAKE_GESTURE_ENABLED = booleanPreferencesKey("duress_shake_gesture_enabled")
         val FAILED_AUTH_COUNT = intPreferencesKey("failed_auth_count")
         val PIN_LOCKOUT_UNTIL = longPreferencesKey("pin_lockout_until")
         val MASTER_KEY_FINGERPRINT = stringPreferencesKey("master_key_fingerprint")
@@ -76,6 +78,7 @@ class DmsPreferencesRepository(private val context: Context) {
 
         val CURRENT_RISK_LEVEL = stringPreferencesKey("current_risk_level")
         val LAST_ATTENTION_REASON = stringPreferencesKey("last_attention_reason")
+        val QUICK_SETUP_DISMISSED = booleanPreferencesKey("quick_setup_dismissed")
     }
 
     val policyFlow: Flow<DmsPolicyConfig> = context.dmsDataStore.data.map { prefs ->
@@ -116,6 +119,8 @@ class DmsPreferencesRepository(private val context: Context) {
             duressPinSaltBase64 = prefs[Keys.DURESS_PIN_SALT] ?: "",
             duressPinHashBase64 = prefs[Keys.DURESS_PIN_HASH] ?: "",
             duressActionMode = duressMode,
+            duressLogoTapGestureEnabled = prefs[Keys.DURESS_LOGO_TAP_GESTURE_ENABLED] ?: false,
+            duressShakeGestureEnabled = prefs[Keys.DURESS_SHAKE_GESTURE_ENABLED] ?: false,
             failedAuthCount = prefs[Keys.FAILED_AUTH_COUNT] ?: 0,
             pinLockoutUntilMillis = prefs[Keys.PIN_LOCKOUT_UNTIL] ?: 0L,
             masterKeyFingerprint = prefs[Keys.MASTER_KEY_FINGERPRINT] ?: "",
@@ -151,7 +156,8 @@ class DmsPreferencesRepository(private val context: Context) {
             recoveryKeyFingerprint = prefs[Keys.RECOVERY_KEY_FINGERPRINT] ?: "",
             lastRestoreTestTimestamp = prefs[Keys.LAST_RESTORE_TEST_TS] ?: 0L,
             currentRiskLevel = riskLevel,
-            lastAttentionReason = prefs[Keys.LAST_ATTENTION_REASON] ?: ""
+            lastAttentionReason = prefs[Keys.LAST_ATTENTION_REASON] ?: "",
+            quickSetupDismissed = prefs[Keys.QUICK_SETUP_DISMISSED] ?: false
         )
     }
 
@@ -176,6 +182,8 @@ class DmsPreferencesRepository(private val context: Context) {
             prefs[Keys.DURESS_PIN_SALT] = next.duressPinSaltBase64
             prefs[Keys.DURESS_PIN_HASH] = next.duressPinHashBase64
             prefs[Keys.DURESS_ACTION_MODE] = next.duressActionMode.code
+            prefs[Keys.DURESS_LOGO_TAP_GESTURE_ENABLED] = next.duressLogoTapGestureEnabled
+            prefs[Keys.DURESS_SHAKE_GESTURE_ENABLED] = next.duressShakeGestureEnabled
             prefs[Keys.FAILED_AUTH_COUNT] = next.failedAuthCount
             prefs[Keys.PIN_LOCKOUT_UNTIL] = next.pinLockoutUntilMillis
             prefs[Keys.MASTER_KEY_FINGERPRINT] = next.masterKeyFingerprint
@@ -218,6 +226,7 @@ class DmsPreferencesRepository(private val context: Context) {
 
             prefs[Keys.CURRENT_RISK_LEVEL] = next.currentRiskLevel.code
             prefs[Keys.LAST_ATTENTION_REASON] = next.lastAttentionReason
+            prefs[Keys.QUICK_SETUP_DISMISSED] = next.quickSetupDismissed
         }
     }
 

@@ -2,9 +2,6 @@ package io.github.c2k27.dms.ui.screens
 
 import android.content.ClipData
 import android.content.ClipboardManager
-import android.content.Intent
-import android.net.Uri
-import android.provider.Settings
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandVertically
@@ -14,12 +11,14 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -31,23 +30,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.OpenInNew
-import androidx.compose.material.icons.filled.AdminPanelSettings
-import androidx.compose.material.icons.filled.BatteryChargingFull
-import androidx.compose.material.icons.filled.DeleteForever
-import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Pin
 import androidx.compose.material.icons.filled.Security
-import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.outlined.Backup
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.PrivacyTip
 import androidx.compose.material.icons.outlined.QrCode2
-import androidx.compose.material.icons.outlined.SyncLock
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.Vibration
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -81,12 +75,11 @@ import io.github.c2k27.dms.ui.components.BadgeTone
 import io.github.c2k27.dms.ui.components.DmsCard
 import io.github.c2k27.dms.ui.components.DmsDestructiveButton
 import io.github.c2k27.dms.ui.components.DmsDivider
+import io.github.c2k27.dms.ui.components.DmsFormatters
 import io.github.c2k27.dms.ui.components.DmsKeyValueRow
-import io.github.c2k27.dms.ui.components.DmsNoticeBanner
 import io.github.c2k27.dms.ui.components.DmsPrimaryButton
 import io.github.c2k27.dms.ui.components.DmsSecondaryButton
 import io.github.c2k27.dms.ui.components.DmsToggleRow
-import io.github.c2k27.dms.ui.components.SectionHeader
 import io.github.c2k27.dms.ui.components.StatusBadge
 import io.github.c2k27.dms.ui.components.dmsTextFieldColors
 import io.github.c2k27.dms.ui.theme.DmsAmber
@@ -114,6 +107,14 @@ fun SettingsScreen(
     onConfigureDuressPin: (String, DuressActionMode) -> Unit,
     onUpdateDuressMode: (DuressActionMode) -> Unit,
     onRemoveDuressPin: () -> Unit,
+    onSetDuressLogoTapEnabled: (Boolean) -> Unit,
+    onSetDuressShakeEnabled: (Boolean) -> Unit,
+    onSetDuressDryRunActive: (Boolean) -> Unit,
+    onOpenBackupScreen: () -> Unit,
+    onOpenSimulationScreen: () -> Unit,
+    onRefreshAssessment: () -> Unit,
+    onTrustUsbDevice: (String) -> Unit,
+    onRevokeTrustedUsbDevice: (String) -> Unit,
     onRequestDeviceAdmin: () -> Unit,
     onExecuteAuthorizedDeviceWipe: (String) -> Unit,
     onRotateMasterKey: () -> Unit,
@@ -123,14 +124,20 @@ fun SettingsScreen(
     var showChangePinDialog by remember { mutableStateOf(false) }
     var newPin by remember { mutableStateOf("") }
     var confirmPin by remember { mutableStateOf("") }
-    var showRotateKeyDialog by remember { mutableStateOf(false) }
+
     var showDuressPinDialog by remember { mutableStateOf(false) }
     var duressPinInput by remember { mutableStateOf("") }
     var duressPinConfirm by remember { mutableStateOf("") }
     var showConfirmSilentEraseDialog by remember { mutableStateOf(false) }
     var silentEraseConfirmText by remember { mutableStateOf("") }
+    var pendingArmGesture by remember { mutableStateOf<String?>(null) } // "logo" or "shake"
+    var showDryRunDialog by remember { mutableStateOf(false) }
+
+    var showAdvancedSection by remember { mutableStateOf(false) }
+    var showRotateKeyDialog by remember { mutableStateOf(false) }
     var showWipeDialog by remember { mutableStateOf(false) }
     var wipeConfirmToken by remember { mutableStateOf("") }
+
     var showMoneroSupport by remember { mutableStateOf(false) }
     var moneroAddressCopied by remember { mutableStateOf(false) }
 
@@ -146,18 +153,18 @@ fun SettingsScreen(
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 20.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
-        // 1. Administrative Authentication & Screen Privacy
-        item(key = "auth_settings_card") {
+        // 1. Everyday Lock & Screen Privacy
+        item(key = "settings_privacy") {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Column {
                     Text(
-                        text = "SECURITY CONFIGURATION",
+                        text = "PREFERENCES",
                         style = MaterialTheme.typography.labelMedium,
                         color = DmsTextMuted
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "Auth & Privacy",
+                        text = "Settings",
                         style = MaterialTheme.typography.headlineMedium,
                         color = DmsTextPrimary
                     )
@@ -165,16 +172,16 @@ fun SettingsScreen(
 
                 DmsCard {
                     DmsToggleRow(
-                        title = "Biometric Vault Unlock",
-                        subtitle = "Hardware status: ${state.biometricStatus.label} (DMS PIN always available as fallback)",
+                        title = "Fingerprint / Face Unlock",
+                        subtitle = "Use device biometrics to open your vault faster (your PIN always works too)",
                         checked = state.policy.biometricEnabled,
                         onCheckedChange = { enabled -> onUpdatePolicy { it.copy(biometricEnabled = enabled) } },
                         testTag = "settings_biometric_toggle"
                     )
                     DmsDivider()
                     DmsToggleRow(
-                        title = "Hide App in App Switcher (Recents)",
-                        subtitle = "Blanks preview on Android 13+ (setRecentsScreenshotEnabled) and engages an immediate OLED privacy curtain on pause/focus loss across Android 8.0-16",
+                        title = "Hide Preview in Recent Apps",
+                        subtitle = "Covers DMS with a blank privacy screen when switching apps",
                         checked = state.policy.hideInAppSwitcherEnabled,
                         onCheckedChange = { enabled ->
                             onUpdatePolicy { it.copy(hideInAppSwitcherEnabled = enabled) }
@@ -184,7 +191,7 @@ fun SettingsScreen(
                     DmsDivider()
                     DmsToggleRow(
                         title = "Block Screenshots & Screen Recording",
-                        subtitle = "Enforces FLAG_SECURE dynamically. Note: Android 8-12 also relies on FLAG_SECURE to block system Recents snapshots",
+                        subtitle = "Prevents screenshots or screen recorders from capturing your vault",
                         checked = state.policy.blockScreenshotsEnabled,
                         onCheckedChange = { enabled ->
                             onUpdatePolicy {
@@ -197,19 +204,9 @@ fun SettingsScreen(
                         testTag = "settings_block_screenshots_toggle"
                     )
                     DmsDivider()
-                    DmsToggleRow(
-                        title = "Active Foreground Signal Monitoring",
-                        subtitle = "Runs low-priority local monitor service for real-time USB/ADB/airplane events",
-                        checked = state.policy.monitoringServiceEnabled,
-                        onCheckedChange = { enabled -> onUpdatePolicy { it.copy(monitoringServiceEnabled = enabled) } },
-                        testTag = "settings_monitor_service_toggle"
-                    )
-
-                    DmsDivider()
                     Spacer(modifier = Modifier.height(6.dp))
-
                     DmsSecondaryButton(
-                        text = if (state.policy.pinConfigured) "Change Local DMS PIN" else "Configure Local DMS PIN",
+                        text = if (state.policy.pinConfigured) "Change Vault PIN" else "Create Vault PIN",
                         icon = Icons.Filled.Pin,
                         onClick = {
                             newPin = ""
@@ -223,8 +220,8 @@ fun SettingsScreen(
             }
         }
 
-        // 1B. Master Key Lifecycle & Atomic KEK Rotation
-        item(key = "master_key_rotation_card") {
+        // 2. Offline Backup & Restore Shortcut
+        item(key = "settings_backup") {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -232,72 +229,43 @@ fun SettingsScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Filled.Key, contentDescription = null, tint = DmsEmerald, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Outlined.Backup, contentDescription = null, tint = DmsEmerald, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Master Key Lifecycle",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = DmsTextPrimary
-                        )
+                        Text("Offline Backup", style = MaterialTheme.typography.titleMedium, color = DmsTextPrimary)
                     }
                     StatusBadge(
-                        text = "EPOCH v${state.policy.masterKeyEpoch}",
-                        tone = BadgeTone.EMERALD
+                        text = if (state.policy.isBackupRecent) "UP TO DATE" else "NOT RECENT",
+                        tone = if (state.policy.isBackupRecent) BadgeTone.EMERALD else BadgeTone.AMBER
                     )
                 }
 
                 DmsCard {
-                    DmsKeyValueRow(
-                        label = "Hardware backing",
-                        value = state.keyBackingType.label,
-                        valueColor = DmsEmerald
-                    )
-                    DmsDivider()
-                    DmsKeyValueRow(
-                        label = "Active key epoch",
-                        value = "dms_vault_master_key_v${state.policy.masterKeyEpoch}"
-                    )
-                    DmsDivider()
-                    DmsKeyValueRow(
-                        label = "AEAD binding",
-                        value = "V2 ITEM-ID AAD"
-                    )
-                    DmsDivider()
-                    DmsKeyValueRow(
-                        label = "Key fingerprint",
-                        value = state.policy.masterKeyFingerprint.take(17).ifBlank { "UNINITIALIZED" }
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
                     Text(
-                        text = "Rotation generates a fresh AndroidKeyStore master KEK on epoch v${state.policy.masterKeyEpoch + 1}, atomically re-wraps all per-file DEKs and encrypted metadata with v2 AAD, verifies every unwrap, and destroys the retired master key without rewriting file blobs on disk.",
+                        text = if (state.policy.lastBackupTimestamp > 0L) {
+                            "Last backup saved ${DmsFormatters.formatShortTimestamp(state.policy.lastBackupTimestamp)} (${state.policy.lastBackupFileCount} file(s))."
+                        } else {
+                            "Save an encrypted backup file to a USB drive or folder so you never lose access if your vault is wiped."
+                        },
                         color = DmsTextSecondary,
                         style = MaterialTheme.typography.bodySmall
                     )
-                    if (!state.sessionActive || state.isDecoySession) {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = "Unlock the Vault tab to authorize Master Key rotation.",
-                            color = DmsAmber,
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(14.dp))
+                    Spacer(modifier = Modifier.height(12.dp))
                     DmsSecondaryButton(
-                        text = "Rotate Master Key to v${state.policy.masterKeyEpoch + 1}",
-                        icon = Icons.Outlined.SyncLock,
-                        accentTextColor = DmsEmerald,
-                        borderColor = DmsEmerald.copy(alpha = 0.45f),
-                        enabled = state.sessionActive && !state.isDecoySession && !state.isBusy,
-                        onClick = { showRotateKeyDialog = true },
-                        testTag = "settings_rotate_master_key_button",
+                        text = "Open Backup & Restore",
+                        icon = Icons.Outlined.Backup,
+                        onClick = onOpenBackupScreen,
+                        testTag = "settings_open_backup_button",
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
             }
         }
 
-        // 2. Duress PIN & Brute-Force Backoff Protection
-        item(key = "duress_pin_card") {
+        // 3. Duress PIN & Opt-In Stealth Wipe Gestures
+        item(key = "settings_duress") {
+            val anyDuressArmed = state.policy.duressPinConfigured ||
+                state.policy.duressLogoTapGestureEnabled ||
+                state.policy.duressShakeGestureEnabled
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -307,21 +275,18 @@ fun SettingsScreen(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Filled.Security, contentDescription = null, tint = DmsAmber, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Duress PIN & Backoff",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = DmsTextPrimary
-                        )
+                        Text("Duress & Stealth Wipe", style = MaterialTheme.typography.titleMedium, color = DmsTextPrimary)
                     }
                     StatusBadge(
-                        text = if (state.policy.duressPinConfigured) "ARMED" else "NOT SET",
-                        tone = if (state.policy.duressPinConfigured) BadgeTone.EMERALD else BadgeTone.NEUTRAL
+                        text = if (anyDuressArmed) "ARMED" else "OFF",
+                        tone = if (anyDuressArmed) BadgeTone.AMBER else BadgeTone.NEUTRAL
                     )
                 }
 
                 DmsCard(
-                    borderColor = if (state.policy.duressPinConfigured &&
-                        state.policy.duressActionMode == DuressActionMode.SILENT_CRYPTOGRAPHIC_ERASE
+                    borderColor = if (state.policy.duressLogoTapGestureEnabled ||
+                        state.policy.duressShakeGestureEnabled ||
+                        (state.policy.duressPinConfigured && state.policy.duressActionMode == DuressActionMode.SILENT_CRYPTOGRAPHIC_ERASE)
                     ) {
                         DmsCrimson.copy(alpha = 0.45f)
                     } else {
@@ -329,31 +294,12 @@ fun SettingsScreen(
                     }
                 ) {
                     Text(
-                        text = "An optional secondary PIN (6+ digits, distinct from your primary PIN) quietly opens an empty decoy vault or executes silent Level 2A cryptographic erasure without visible warnings.",
+                        text = "Set a separate Duress PIN or opt-in stealth gesture to open an empty vault or silently wipe all keys, files, logs, alerts, and timers with zero warnings.",
                         color = DmsTextSecondary,
                         style = MaterialTheme.typography.bodySmall
                     )
-                    Spacer(modifier = Modifier.height(10.dp))
-                    DmsKeyValueRow(
-                        label = "Duress response",
-                        value = if (state.policy.duressActionMode == DuressActionMode.SILENT_CRYPTOGRAPHIC_ERASE) {
-                            "SILENT KEY ERASURE"
-                        } else {
-                            "DECOY EMPTY VAULT"
-                        },
-                        valueColor = if (state.policy.duressActionMode == DuressActionMode.SILENT_CRYPTOGRAPHIC_ERASE) {
-                            DmsCrimson
-                        } else {
-                            DmsEmerald
-                        }
-                    )
-                    DmsDivider()
-                    DmsKeyValueRow(
-                        label = "PIN backoff schedule",
-                        value = "5->30s · 8->2m · 10+->10m"
-                    )
 
-                    Spacer(modifier = Modifier.height(14.dp))
+                    Spacer(modifier = Modifier.height(12.dp))
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -370,7 +316,6 @@ fun SettingsScreen(
                             testTag = "settings_set_duress_pin_button",
                             modifier = Modifier.weight(1f)
                         )
-
                         if (state.policy.duressPinConfigured) {
                             DmsDestructiveButton(
                                 text = "Remove",
@@ -382,11 +327,11 @@ fun SettingsScreen(
 
                     if (state.policy.duressPinConfigured) {
                         Spacer(modifier = Modifier.height(10.dp))
+                        val isDecoy = state.policy.duressActionMode == DuressActionMode.DECOY_EMPTY_VAULT
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            val isDecoy = state.policy.duressActionMode == DuressActionMode.DECOY_EMPTY_VAULT
                             DmsSecondaryButton(
                                 text = "Decoy Vault",
                                 accentTextColor = if (isDecoy) DmsEmerald else DmsTextSecondary,
@@ -396,7 +341,7 @@ fun SettingsScreen(
                                 modifier = Modifier.weight(1f)
                             )
                             DmsSecondaryButton(
-                                text = "Silent Erase",
+                                text = "Silent Wipe",
                                 accentTextColor = if (!isDecoy) DmsCrimson else DmsTextSecondary,
                                 borderColor = if (!isDecoy) DmsCrimson.copy(alpha = 0.55f) else DmsHairline,
                                 onClick = {
@@ -410,214 +355,141 @@ fun SettingsScreen(
                             )
                         }
                     }
-                }
-            }
-        }
 
-        // 3. OEM Battery Optimization Guidance
-        item(key = "battery_guidance_card") {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Filled.BatteryChargingFull, contentDescription = null, tint = DmsAmber, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "OEM Battery Optimization",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = DmsTextPrimary
-                    )
-                }
+                    DmsDivider()
 
-                DmsCard {
-                    Text(
-                        text = "Aggressive OEM background killers (Samsung, Xiaomi/MIUI, Huawei, OnePlus, Oppo) may suspend WorkManager jobs and foreground monitors while the screen is off. Set DMS battery usage to Unrestricted in Android system settings for reliable offline timer enforcement.",
-                        color = DmsTextSecondary,
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                    Spacer(modifier = Modifier.height(14.dp))
-                    DmsSecondaryButton(
-                        text = "Open Battery Settings",
-                        icon = Icons.AutoMirrored.Outlined.OpenInNew,
-                        onClick = {
-                            try {
-                                context.startActivity(
-                                    Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
-                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                )
-                            } catch (_: Exception) {
-                                context.startActivity(
-                                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                                        data = Uri.fromParts("package", context.packageName, null)
-                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                    }
-                                )
+                    DmsToggleRow(
+                        title = "Lock-Logo 7-Tap Wipe",
+                        subtitle = "Rapidly tap the lock screen emblem 7 times in 2.5 seconds with zero visual cues to silently wipe and reset",
+                        checked = state.policy.duressLogoTapGestureEnabled,
+                        onCheckedChange = { enable ->
+                            if (enable) {
+                                pendingArmGesture = "logo"
+                            } else {
+                                onSetDuressLogoTapEnabled(false)
                             }
                         },
-                        testTag = "settings_battery_optimization_button",
+                        accentColor = DmsCrimson,
+                        testTag = "settings_duress_logo_tap_toggle"
+                    )
+
+                    DmsDivider()
+
+                    DmsToggleRow(
+                        title = "Shake Phone to Wipe",
+                        subtitle = "Shake firmly 3 times in 1.2 seconds while DMS is open on screen (paused when phone is in pocket)",
+                        checked = state.policy.duressShakeGestureEnabled,
+                        onCheckedChange = { enable ->
+                            if (enable) {
+                                pendingArmGesture = "shake"
+                            } else {
+                                onSetDuressShakeEnabled(false)
+                            }
+                        },
+                        accentColor = DmsCrimson,
+                        testTag = "settings_duress_shake_toggle"
+                    )
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    DmsSecondaryButton(
+                        text = "Practice Gestures (Safe Dry Run)",
+                        icon = Icons.Outlined.Vibration,
+                        onClick = { showDryRunDialog = true },
+                        testTag = "settings_duress_dry_run_button",
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
             }
         }
 
-        // 4. Device Admin / Device Owner Controls
-        item(key = "device_admin_card") {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Filled.AdminPanelSettings, contentDescription = null, tint = DmsAmber, modifier = Modifier.size(18.dp))
+        // 4. Collapsible Advanced Drawer (Closed by Default)
+        item(key = "settings_advanced_toggle") {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                DmsCard {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp)
+                            .clickable { showAdvancedSection = !showAdvancedSection }
+                            .testTag("settings_advanced_drawer_toggle"),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Tune,
+                                contentDescription = null,
+                                tint = DmsTextSecondary,
+                                modifier = Modifier.size(19.dp)
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column {
+                                Text(
+                                    text = "Advanced Tools",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = DmsTextPrimary
+                                )
+                                Text(
+                                    text = "Activity log, key rotation, USB allowlist, simulator, device admin",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = DmsTextSecondary
+                                )
+                            }
+                        }
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Device Admin & Owner",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = DmsTextPrimary
+                        Icon(
+                            imageVector = if (showAdvancedSection) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                            contentDescription = if (showAdvancedSection) "Hide advanced tools" else "Show advanced tools",
+                            tint = DmsTextSecondary
                         )
                     }
-                    StatusBadge(
-                        text = when {
-                            state.isDeviceOwner -> "DEVICE OWNER"
-                            state.isDeviceAdminActive -> "DEVICE ADMIN"
-                            else -> "STANDARD APP"
-                        },
-                        tone = if (state.isDeviceOwner || state.isDeviceAdminActive) BadgeTone.AMBER else BadgeTone.NEUTRAL
-                    )
                 }
 
-                DmsCard(
-                    borderColor = if (state.isDeviceOwner || state.isDeviceAdminActive) {
-                        DmsAmber.copy(alpha = 0.45f)
-                    } else {
-                        DmsHairline
-                    }
+                AnimatedVisibility(
+                    visible = showAdvancedSection,
+                    enter = expandVertically(spring()) + fadeIn(),
+                    exit = shrinkVertically(spring()) + fadeOut()
                 ) {
-                    Text(
-                        text = "Ordinary third-party Android apps cannot silently wipe a device. Optional Device Admin enables immediate screen lock (lockNow) during Panic Level 1. Full-device factory reset via DevicePolicyManager.wipeData() is strictly separated from vault erasure and requires active Device Owner or Device Admin provisioning plus explicit confirmation.",
-                        color = DmsTextSecondary,
-                        style = MaterialTheme.typography.bodySmall
-                    )
-
-                    Spacer(modifier = Modifier.height(14.dp))
-
-                    if (!state.isDeviceAdminActive && !state.isDeviceOwner) {
-                        DmsSecondaryButton(
-                            text = "Request Optional Device Admin",
-                            accentTextColor = DmsAmber,
-                            borderColor = DmsAmber.copy(alpha = 0.45f),
-                            onClick = onRequestDeviceAdmin,
-                            testTag = "settings_enable_device_admin_button",
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    } else {
-                        DmsDestructiveButton(
-                            text = "Authorized Full-Device Factory Reset...",
-                            icon = Icons.Filled.DeleteForever,
-                            onClick = {
-                                wipeConfirmToken = ""
-                                showWipeDialog = true
-                            },
-                            testTag = "settings_factory_reset_button",
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                }
-            }
-        }
-
-        // 5. Zero Data & Zero Metadata Guarantees
-        item(key = "zero_data_card") {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Outlined.PrivacyTip, contentDescription = null, tint = DmsEmerald, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "Zero Data Architecture",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = DmsTextPrimary
-                    )
-                }
-
-                DmsCard {
-                    LimitationBullet(
-                        title = "No Personal or Device Identifiers",
-                        body = "DMS collects zero names, emails, phone numbers, contacts, accounts, IP addresses, GPS locations, device serials, or advertising IDs. No internet permission is declared."
-                    )
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp), thickness = 0.75.dp, color = DmsHairline)
-                    LimitationBullet(
-                        title = "Automatic File Metadata Scrubbing",
-                        body = "On SAF import, photos, videos, and PDFs are scrubbed of EXIF, GPS, camera, author, and timestamp metadata before AES-256-GCM encryption. Internal vault filenames are cryptographically randomized and labels remain encrypted when locked."
-                    )
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp), thickness = 0.75.dp, color = DmsHairline)
-                    LimitationBullet(
-                        title = "Zero Telemetry & Minimal Encrypted Logs",
-                        body = "Zero analytics, crash reporters, or proprietary SDKs. Local encrypted audit logs store only generic event codes and UTC timestamps."
+                    SettingsAdvancedDrawer(
+                        state = state,
+                        onRotateMasterKeyClick = { showRotateKeyDialog = true },
+                        onRefreshAssessment = onRefreshAssessment,
+                        onTrustUsbDevice = onTrustUsbDevice,
+                        onRevokeTrustedUsbDevice = onRevokeTrustedUsbDevice,
+                        onOpenSimulationScreen = onOpenSimulationScreen,
+                        onRequestDeviceAdmin = onRequestDeviceAdmin,
+                        onOpenFactoryResetDialog = {
+                            wipeConfirmToken = ""
+                            showWipeDialog = true
+                        }
                     )
                 }
             }
         }
 
-        // 6. Explicit Technical Limitations Documentation
-        item(key = "limitations_card") {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SectionHeader(title = "Technical Boundaries")
-                DmsCard {
-                    LimitationBullet(
-                        title = "1. Force-Stop & Uninstall",
-                        body = "Standard Android apps cannot execute code, receive broadcasts, or run timers after being force-stopped by the user or uninstalled."
-                    )
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp), thickness = 0.75.dp, color = DmsHairline)
-                    LimitationBullet(
-                        title = "2. Operating System Sandbox Restrictions",
-                        body = "Android restricts non-privileged apps from reading certain verified-boot properties, inspecting third-party app permissions (QUERY_ALL_PACKAGES is intentionally omitted), or intercepting privileged lockscreen or SIM changes."
-                    )
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp), thickness = 0.75.dp, color = DmsHairline)
-                    LimitationBullet(
-                        title = "3. Distinguishing Seizure from Normal Use",
-                        body = "Local sensors cannot guarantee distinguishing physical theft or seizure from ordinary offline travel, Faraday storage, or routine USB computer connections. DMS correlates signals to minimize false positives, not to guarantee perfect attribution."
-                    )
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp), thickness = 0.75.dp, color = DmsHairline)
-                    LimitationBullet(
-                        title = "4. Full-Device Factory Reset Scope",
-                        body = "Factory resetting an entire Android device requires Device Owner or active Device Admin privileges explicitly granted by the device owner and cannot be silently executed by a normal store app."
-                    )
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp), thickness = 0.75.dp, color = DmsHairline)
-                    LimitationBullet(
-                        title = "5. Cryptographic Erasure Scope",
-                        body = "Vault cryptographic erasure destroys DMS-managed AndroidKeyStore keys and local encrypted blobs only. It cannot delete original files left elsewhere on device storage, SD cards, USB drives, or cloud sync services."
-                    )
-                }
-            }
-        }
-
-        // 7. About & Build Verification
-        item(key = "about_card") {
+        // 5. About DMS & Optional Monero Support
+        item(key = "settings_about") {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Outlined.Info, contentDescription = null, tint = DmsTextSecondary, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "About DMS",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = DmsTextPrimary
-                    )
+                    Text("About DMS", style = MaterialTheme.typography.titleMedium, color = DmsTextPrimary)
                 }
 
                 DmsCard {
                     DmsKeyValueRow(label = "Version", value = BuildConfig.VERSION_NAME)
                     DmsDivider()
-                    DmsKeyValueRow(label = "Distribution channel", value = BuildConfig.DMS_DISTRIBUTION.uppercase())
+                    DmsKeyValueRow(label = "License", value = "Apache-2.0 (Open Source)")
                     DmsDivider()
-                    DmsKeyValueRow(label = "License", value = "Apache-2.0")
-                    DmsDivider()
-                    DmsKeyValueRow(label = "Network permission", value = "NONE (100% OFFLINE)", valueColor = DmsEmerald)
-                    DmsDivider()
-                    DmsKeyValueRow(label = "Proprietary SDKs", value = "ZERO", valueColor = DmsEmerald)
+                    DmsKeyValueRow(label = "Network access", value = "NONE (100% OFFLINE)", valueColor = DmsEmerald)
                     DmsDivider()
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "DMS is free, offline, and open source. Optional Monero support is hidden unless you choose to view it.",
+                        text = "DMS is free, offline, and open source. Optional Monero support stays hidden unless you tap below.",
                         color = DmsTextSecondary,
                         style = MaterialTheme.typography.bodySmall
                     )
@@ -700,25 +572,19 @@ fun SettingsScreen(
         }
     }
 
-    // Change PIN Dialog
+    // Dialog 1: Change PIN
     if (showChangePinDialog) {
         AlertDialog(
             onDismissRequest = { showChangePinDialog = false },
             containerColor = DmsSurfaceElevated,
             shape = RoundedCornerShape(16.dp),
-            title = {
-                Text(
-                    text = "Configure DMS PIN",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = DmsTextPrimary
-                )
-            },
+            title = { Text("Change Vault PIN", style = MaterialTheme.typography.titleLarge, color = DmsTextPrimary) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     OutlinedTextField(
                         value = newPin,
                         onValueChange = { if (it.length <= 16 && it.all(Char::isDigit)) newPin = it },
-                        label = { Text("New PIN (4-16 digits)", fontFamily = IbmPlexSansFontFamily) },
+                        label = { Text("New PIN (4 to 16 digits)", fontFamily = IbmPlexSansFontFamily) },
                         singleLine = true,
                         shape = RoundedCornerShape(10.dp),
                         visualTransformation = PasswordVisualTransformation(),
@@ -751,91 +617,30 @@ fun SettingsScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showChangePinDialog = false }) {
-                    Text(
-                        text = "Cancel",
-                        color = DmsTextSecondary,
-                        fontFamily = IbmPlexSansFontFamily,
-                        fontWeight = FontWeight.Medium
-                    )
+                    Text("Cancel", color = DmsTextSecondary, fontFamily = IbmPlexSansFontFamily)
                 }
             }
         )
     }
 
-    // Confirm Atomic Master Key Rotation Dialog
-    if (showRotateKeyDialog) {
-        AlertDialog(
-            onDismissRequest = { showRotateKeyDialog = false },
-            containerColor = DmsSurfaceElevated,
-            shape = RoundedCornerShape(16.dp),
-            title = {
-                Text(
-                    text = "Rotate Vault Master Key",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = DmsTextPrimary
-                )
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = "Generate epoch v${state.policy.masterKeyEpoch + 1} in AndroidKeyStore, re-wrap ${state.vaultItems.size} vault object key(s) and metadata records with v2 AAD, verify round-trip unwrap, and destroy epoch v${state.policy.masterKeyEpoch}?",
-                        color = DmsTextPrimary,
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                    Text(
-                        text = "If any verification step fails, rotation aborts cleanly and your existing epoch v${state.policy.masterKeyEpoch} key remains untouched.",
-                        color = DmsTextSecondary,
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                }
-            },
-            confirmButton = {
-                DmsPrimaryButton(
-                    text = "Rotate Now",
-                    onClick = {
-                        showRotateKeyDialog = false
-                        onRotateMasterKey()
-                    },
-                    testTag = "settings_confirm_rotate_master_key_button"
-                )
-            },
-            dismissButton = {
-                TextButton(onClick = { showRotateKeyDialog = false }) {
-                    Text(
-                        text = "Cancel",
-                        color = DmsTextSecondary,
-                        fontFamily = IbmPlexSansFontFamily,
-                        fontWeight = FontWeight.Medium
-                    )
-                }
-            }
-        )
-    }
-
-    // Configure Duress PIN Dialog
+    // Dialog 2: Set Duress PIN
     if (showDuressPinDialog) {
         AlertDialog(
             onDismissRequest = { showDuressPinDialog = false },
             containerColor = DmsSurfaceElevated,
             shape = RoundedCornerShape(16.dp),
-            title = {
-                Text(
-                    text = "Configure Duress PIN",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = DmsTextPrimary
-                )
-            },
+            title = { Text("Set Duress PIN", style = MaterialTheme.typography.titleLarge, color = DmsTextPrimary) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
-                        text = "Must be 6-16 digits and different from your primary DMS PIN. Defaults to opening a reversible Decoy Empty Vault.",
+                        text = "Choose a 6 to 16 digit PIN different from your main vault PIN.",
                         color = DmsTextSecondary,
                         style = MaterialTheme.typography.bodySmall
                     )
                     OutlinedTextField(
                         value = duressPinInput,
                         onValueChange = { if (it.length <= 16 && it.all(Char::isDigit)) duressPinInput = it },
-                        label = { Text("Duress PIN (6-16 digits)", fontFamily = IbmPlexSansFontFamily) },
+                        label = { Text("Duress PIN (6 to 16 digits)", fontFamily = IbmPlexSansFontFamily) },
                         singleLine = true,
                         shape = RoundedCornerShape(10.dp),
                         visualTransformation = PasswordVisualTransformation(),
@@ -868,49 +673,32 @@ fun SettingsScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showDuressPinDialog = false }) {
-                    Text(
-                        text = "Cancel",
-                        color = DmsTextSecondary,
-                        fontFamily = IbmPlexSansFontFamily,
-                        fontWeight = FontWeight.Medium
-                    )
+                    Text("Cancel", color = DmsTextSecondary, fontFamily = IbmPlexSansFontFamily)
                 }
             }
         )
     }
 
-    // Confirm Opt-In to Silent Cryptographic Erasure on Duress PIN
+    // Dialog 3: Confirm Silent Wipe for Duress PIN
     if (showConfirmSilentEraseDialog) {
         AlertDialog(
             onDismissRequest = { showConfirmSilentEraseDialog = false },
             containerColor = DmsSurfaceElevated,
             shape = RoundedCornerShape(16.dp),
-            title = {
-                Text(
-                    text = "Arm Silent Duress Erasure",
-                    color = DmsCrimson,
-                    style = MaterialTheme.typography.titleLarge
-                )
-            },
+            title = { Text("Arm Silent Wipe Mode?", color = DmsCrimson, style = MaterialTheme.typography.titleLarge) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    DmsNoticeBanner(
-                        icon = Icons.Filled.Warning,
-                        title = "IRREVERSIBLE ON DURESS ENTRY",
-                        body = "Entering the Duress PIN will silently destroy the AndroidKeyStore master key and overwrite all encrypted vault objects before displaying an empty vault.",
-                        tone = BadgeTone.CRIMSON
-                    )
                     Text(
-                        text = "TYPE CONFIRM TO ENABLE SILENT CRYPTOGRAPHIC ERASURE",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = DmsTextSecondary
+                        text = "Entering your Duress PIN will permanently wipe all local encryption keys, vault files, activity logs, alerts, and timers, then open a clean empty vault with zero warnings.",
+                        color = DmsTextPrimary,
+                        style = MaterialTheme.typography.bodySmall
                     )
                     OutlinedTextField(
                         value = silentEraseConfirmText,
                         onValueChange = { silentEraseConfirmText = it.uppercase() },
+                        label = { Text("Type DURESS ERASE to confirm", fontFamily = IbmPlexSansFontFamily) },
                         singleLine = true,
                         shape = RoundedCornerShape(10.dp),
-                        placeholder = { Text("CONFIRM", fontFamily = IbmPlexMonoFontFamily) },
                         colors = dmsTextFieldColors(focusedBorderColor = DmsCrimson),
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -918,60 +706,105 @@ fun SettingsScreen(
             },
             confirmButton = {
                 DmsDestructiveButton(
-                    text = "Enable Silent Erase",
+                    text = "Arm Silent Wipe",
                     filled = true,
-                    enabled = silentEraseConfirmText.trim() == "CONFIRM",
+                    enabled = silentEraseConfirmText.trim() == "DURESS ERASE",
                     onClick = {
-                        showConfirmSilentEraseDialog = false
                         onUpdateDuressMode(DuressActionMode.SILENT_CRYPTOGRAPHIC_ERASE)
+                        showConfirmSilentEraseDialog = false
                     }
                 )
             },
             dismissButton = {
                 TextButton(onClick = { showConfirmSilentEraseDialog = false }) {
-                    Text(
-                        text = "Cancel",
-                        color = DmsTextSecondary,
-                        fontFamily = IbmPlexSansFontFamily,
-                        fontWeight = FontWeight.Medium
-                    )
+                    Text("Cancel", color = DmsTextSecondary, fontFamily = IbmPlexSansFontFamily)
                 }
             }
         )
     }
 
-    // Authorized Factory Reset Confirmation Dialog (Strictly separated Level 2B)
+    // Dialog 4: Arm Stealth Gesture Confirmation
+    pendingArmGesture?.let { target ->
+        ArmDuressGestureDialog(
+            gestureTitle = if (target == "logo") "Lock-Logo 7-Tap Wipe" else "Shake-to-Wipe",
+            gestureExplanation = if (target == "logo") {
+                "Tapping the lock screen DMS emblem 7 times within 2.5 seconds will trigger an instant silent wipe with zero ripples or confirmation prompts."
+            } else {
+                "Shaking your phone firmly 3 times within 1.2 seconds while DMS is open on screen will trigger an instant silent wipe with zero prompts."
+            },
+            hasRecentBackup = state.policy.isBackupRecent,
+            onDismiss = { pendingArmGesture = null },
+            onConfirmArm = {
+                if (target == "logo") {
+                    onSetDuressLogoTapEnabled(true)
+                } else {
+                    onSetDuressShakeEnabled(true)
+                }
+                pendingArmGesture = null
+            }
+        )
+    }
+
+    // Dialog 5: Safe Dry-Run Practice Modal
+    if (showDryRunDialog) {
+        DuressDryRunTestDialog(
+            onSetDryRunActive = onSetDuressDryRunActive,
+            onDismiss = { showDryRunDialog = false }
+        )
+    }
+
+    // Dialog 6: Master Key Rotation Confirm
+    if (showRotateKeyDialog) {
+        AlertDialog(
+            onDismissRequest = { showRotateKeyDialog = false },
+            containerColor = DmsSurfaceElevated,
+            shape = RoundedCornerShape(16.dp),
+            title = { Text("Rotate Encryption Key?", style = MaterialTheme.typography.titleLarge, color = DmsTextPrimary) },
+            text = {
+                Text(
+                    text = "Generate key v${state.policy.masterKeyEpoch + 1}, re-wrap ${state.vaultItems.size} file key(s), verify everything unlocks cleanly, and delete old key v${state.policy.masterKeyEpoch}?",
+                    color = DmsTextPrimary,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            },
+            confirmButton = {
+                DmsPrimaryButton(
+                    text = "Rotate Key",
+                    onClick = {
+                        showRotateKeyDialog = false
+                        onRotateMasterKey()
+                    },
+                    testTag = "settings_confirm_rotate_master_key_button"
+                )
+            },
+            dismissButton = {
+                TextButton(onClick = { showRotateKeyDialog = false }) {
+                    Text("Cancel", color = DmsTextSecondary, fontFamily = IbmPlexSansFontFamily)
+                }
+            }
+        )
+    }
+
+    // Dialog 7: Authorized Device Factory Reset
     if (showWipeDialog) {
         AlertDialog(
             onDismissRequest = { showWipeDialog = false },
             containerColor = DmsSurfaceElevated,
             shape = RoundedCornerShape(16.dp),
-            title = {
-                Text(
-                    text = "Authorized Factory Reset",
-                    color = DmsCrimson,
-                    style = MaterialTheme.typography.titleLarge
-                )
-            },
+            title = { Text("Factory Reset Phone?", color = DmsCrimson, style = MaterialTheme.typography.titleLarge) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    DmsNoticeBanner(
-                        icon = Icons.Filled.Warning,
-                        title = "IRREVERSIBLE FULL-DEVICE WIPE",
-                        body = "Calls DevicePolicyManager.wipeData(0). This erases all user data across the entire Android device, not just DMS.",
-                        tone = BadgeTone.CRIMSON
-                    )
                     Text(
-                        text = "TYPE CONFIRM_FACTORY_RESET TO PROCEED",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = DmsTextSecondary
+                        text = "This asks Android DevicePolicyManager to erase the entire phone. This cannot be undone.",
+                        color = DmsTextPrimary,
+                        style = MaterialTheme.typography.bodySmall
                     )
                     OutlinedTextField(
                         value = wipeConfirmToken,
                         onValueChange = { wipeConfirmToken = it.uppercase() },
+                        label = { Text("Type CONFIRM_FACTORY_RESET", fontFamily = IbmPlexSansFontFamily) },
                         singleLine = true,
                         shape = RoundedCornerShape(10.dp),
-                        placeholder = { Text("CONFIRM_FACTORY_RESET", fontFamily = IbmPlexMonoFontFamily) },
                         colors = dmsTextFieldColors(focusedBorderColor = DmsCrimson),
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -979,7 +812,7 @@ fun SettingsScreen(
             },
             confirmButton = {
                 DmsDestructiveButton(
-                    text = "Wipe Device",
+                    text = "Factory Reset",
                     filled = true,
                     enabled = wipeConfirmToken.trim() == "CONFIRM_FACTORY_RESET",
                     onClick = {
@@ -990,34 +823,9 @@ fun SettingsScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showWipeDialog = false }) {
-                    Text(
-                        text = "Cancel",
-                        color = DmsTextSecondary,
-                        fontFamily = IbmPlexSansFontFamily,
-                        fontWeight = FontWeight.Medium
-                    )
+                    Text("Cancel", color = DmsTextSecondary, fontFamily = IbmPlexSansFontFamily)
                 }
             }
-        )
-    }
-}
-
-@Composable
-private fun LimitationBullet(
-    title: String,
-    body: String
-) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Text(
-            text = title,
-            color = DmsTextPrimary,
-            style = MaterialTheme.typography.titleSmall
-        )
-        Spacer(modifier = Modifier.height(4.dp))
-        Text(
-            text = body,
-            color = DmsTextSecondary,
-            style = MaterialTheme.typography.bodySmall
         )
     }
 }

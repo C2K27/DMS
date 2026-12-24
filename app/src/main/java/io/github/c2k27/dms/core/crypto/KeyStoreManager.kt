@@ -27,6 +27,7 @@ interface VaultKeyProvider {
     fun getVaultMasterKeyForEpochOrNull(epoch: Int): SecretKey?
     fun destroyVaultMasterKeyForEpoch(epoch: Int): Boolean
     fun getOrCreateAuditKey(): SecretKey
+    fun destroyAuditKey(): Boolean
     fun hasVaultMasterKey(): Boolean
     fun destroyVaultMasterKey(): Boolean
     fun getKeyBackingType(): KeyBackingType
@@ -96,6 +97,18 @@ class KeyStoreManager : VaultKeyProvider {
     @Synchronized
     override fun getOrCreateAuditKey(): SecretKey {
         return getKey(AUDIT_LOG_KEY_ALIAS) ?: generateAes256GcmKey(AUDIT_LOG_KEY_ALIAS)
+    }
+
+    @Synchronized
+    override fun destroyAuditKey(): Boolean {
+        return try {
+            if (keyStore.containsAlias(AUDIT_LOG_KEY_ALIAS)) {
+                keyStore.deleteEntry(AUDIT_LOG_KEY_ALIAS)
+            }
+            true
+        } catch (_: Exception) {
+            false
+        }
     }
 
     @Synchronized
