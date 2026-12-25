@@ -73,14 +73,6 @@ class VaultRepository(
         }
     }
 
-    /**
-     * Imports a copy of the SAF-selected file into the encrypted local vault:
-     * 1. Strips EXIF/GPS/camera/author/timestamp metadata via MetadataSanitizer.
-     * 2. Randomizes internal filename (`<randomHex>.dmsenc`) and opaque alias.
-     * 3. Encrypts both file payload (per-file DEK) and metadata (vault master key) with v2 item-ID AAD.
-     * 4. Logs only generic event codes with zero filenames, paths, or personal identifiers.
-     * Does NOT delete the original file on device storage.
-     */
     suspend fun importFileFromUri(uri: Uri): Result<VaultItem> = withContext(Dispatchers.IO) {
         try {
             val (displayName, mimeType) = resolveFileMetadata(uri)
@@ -212,10 +204,6 @@ class VaultRepository(
         }
     }
 
-    /**
-     * Streams a decrypted temporary file directly into an encrypted `.dmsenc` vault object
-     * without buffering the entire file in RAM. Used by streaming DMSVAULT_V2 restore.
-     */
     suspend fun importDecryptedFromTempFile(
         originalName: String,
         mimeType: String,
@@ -277,10 +265,6 @@ class VaultRepository(
         }
     }
 
-    /**
-     * Updates an item's encrypted display label, folder, and tags without rewriting the
-     * encrypted file body on disk. Zero plaintext metadata is written to SQLite.
-     */
     suspend fun updateItemMetadata(
         existing: VaultItem,
         newLabel: String,
@@ -332,12 +316,6 @@ class VaultRepository(
         }
     }
 
-    /**
-     * Atomically rotates the AndroidKeyStore master KEK from [currentEpoch] to `currentEpoch + 1`.
-     * Re-wraps all per-file DEKs and encrypted metadata records with v2 item-ID AAD without
-     * rewriting large encrypted file bodies on disk, verifies every re-wrap, commits Room in a
-     * single transaction, activates the new epoch, and destroys the retired master key.
-     */
     suspend fun rotateMasterKey(currentEpoch: Int): Result<MasterKeyRotationReport> =
         withContext(Dispatchers.IO) {
             val safeCurrentEpoch = currentEpoch.coerceAtLeast(1)
@@ -406,10 +384,6 @@ class VaultRepository(
             }
         }
 
-    /**
-     * Allocates a private app-cache capture target for Android's TakePicture contract so captured
-     * photos never touch public DCIM/Gallery storage and require zero CAMERA runtime permissions.
-     */
     fun createPrivateCameraCaptureTarget(): Pair<File, Uri> {
         val captureDir = File(context.cacheDir, "dms_camera_capture").apply { mkdirs() }
         val tempFile = File(captureDir, "cap_${MetadataSanitizer.randomHex(8)}.jpg")
@@ -421,11 +395,6 @@ class VaultRepository(
         return tempFile to uri
     }
 
-    /**
-     * Strips EXIF/GPS metadata from the private camera capture file, seals it into the encrypted
-     * vault as a randomized `.dmsenc` object with v2 AAD, and unconditionally overwrites + deletes
-     * the temp file.
-     */
     suspend fun importPrivateCameraCapture(tempFile: File): Result<VaultItem> =
         withContext(Dispatchers.IO) {
             try {
@@ -496,10 +465,6 @@ class VaultRepository(
         MetadataSanitizer.overwriteAndDelete(tempFile)
     }
 
-    /**
-     * Seals a new UTF-8 note directly into the AES-256-GCM encrypted vault as a standard
-     * randomized `.dmsenc` object (`text/plain`), zeroing plaintext bytes immediately.
-     */
     suspend fun createEncryptedNote(title: String, body: String): Result<VaultItem> =
         withContext(Dispatchers.IO) {
             val cleanTitle = title.trim().ifBlank { "Untitled Note" }.let {
@@ -527,11 +492,6 @@ class VaultRepository(
             }
         }
 
-    /**
-     * Atomically updates an existing encrypted note by sealing a new randomized `.dmsenc` file
-     * with v2 item-ID AAD, preserving folder & tags, replacing the Room record, and overwriting
-     * plus deleting the superseded ciphertext blob.
-     */
     suspend fun updateEncryptedNote(
         existing: VaultItem,
         newTitle: String,
@@ -659,10 +619,6 @@ class VaultRepository(
             }
         }
 
-    /**
-     * Per-file cryptographic erasure: destroys wrapped DEK + encrypted metadata record and
-     * overwrites + deletes the randomized encrypted vault file blob.
-     */
     suspend fun eraseFileCryptographically(entity: VaultFileEntity): Result<Unit> =
         withContext(Dispatchers.IO) {
             try {

@@ -9,10 +9,6 @@ import androidx.work.WorkerParameters
 import io.github.c2k27.dms.DmsApplication
 import java.util.concurrent.TimeUnit
 
-/**
- * Offline WorkManager fallback & periodic watchdog verifying airplane mode duration thresholds
- * and inactivity lock/erasure timers even when the UI is not active.
- */
 class SecurityMonitorWorker(
     appContext: Context,
     params: WorkerParameters

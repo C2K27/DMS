@@ -2,7 +2,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Strictly offline: NO android.permission.INTERNET declared -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
@@ -31,7 +30,7 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- Share-to-DMS encrypted import queue (locked-safe: never imports without unlock confirmation) -->
+
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -64,7 +63,6 @@
             </intent-filter>
         </activity>
 
-        <!-- Direct Boot aware offline signal receiver -->
         <receiver
             android:name=".core.monitor.DmsSignalReceiver"
             android:directBootAware="true"
@@ -82,7 +80,6 @@
             </intent-filter>
         </receiver>
 
-        <!-- Optional Device Admin Receiver (strictly separated from standard vault erasure) -->
         <receiver
             android:name=".core.protection.DmsDeviceAdminReceiver"
             android:description="@string/device_admin_description"
@@ -97,7 +94,6 @@
             </intent-filter>
         </receiver>
 
-        <!-- Permitted foreground service for active offline security signal monitoring -->
         <service
             android:name=".core.monitor.DmsMonitoringService"
             android:exported="false"
@@ -107,7 +103,6 @@
                 android:value="Local offline security signal monitoring for encrypted vault protection" />
         </service>
 
-        <!-- One-tap Level 1 Lockdown Quick Settings Tile -->
         <service
             android:name=".core.protection.DmsLockdownTileService"
             android:exported="true"
@@ -119,7 +114,6 @@
             </intent-filter>
         </service>
 
-        <!-- FileProvider for temporary decrypted preview handoff -->
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

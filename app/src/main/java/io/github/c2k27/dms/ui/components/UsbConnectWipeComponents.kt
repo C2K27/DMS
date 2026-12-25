@@ -63,11 +63,6 @@ import io.github.c2k27.dms.ui.theme.DmsTextSecondary
 import io.github.c2k27.dms.ui.theme.IbmPlexMonoFontFamily
 import io.github.c2k27.dms.ui.theme.IbmPlexSansFontFamily
 
-/**
- * Shared opt-in USB-Connect Wipe rule panel rendered in both Protection and Settings.
- * Enforces explicit "ARM USB WIPE" confirmation, Wipe Target selection, USB Grace Delay presets,
- * Trusted Port / Charger Filter, Fallback Wipe Queue visibility, and Android OS limits disclosure.
- */
 @Composable
 fun UsbConnectWipeSection(
     state: DmsUiState,
@@ -155,7 +150,6 @@ fun UsbConnectWipeSection(
 
             DmsDivider()
 
-            // Wipe Target Selector
             Text(
                 text = "WIPE TARGET",
                 style = MaterialTheme.typography.labelSmall,
@@ -198,7 +192,6 @@ fun UsbConnectWipeSection(
 
             DmsDivider()
 
-            // USB Grace Delay Selector
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -244,7 +237,6 @@ fun UsbConnectWipeSection(
 
             DmsDivider()
 
-            // Trusted Port / Charger Filter
             val allowlistNote = if (policy.trustedUsbDeviceIds.isEmpty()) {
                 "Allowlist trusted USB IDs in Settings -> Advanced Tools."
             } else {
@@ -261,7 +253,6 @@ fun UsbConnectWipeSection(
 
             DmsDivider()
 
-            // Fallback Wipe Queue & Android OS Limits disclosure
             DmsKeyValueRow(
                 label = "Fallback Wipe Queue",
                 value = if (state.hasPendingFallbackUsbWipe) "PENDING" else "READY (DIRECT BOOT)",

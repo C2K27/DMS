@@ -3,11 +3,6 @@ package io.github.c2k27.dms.core.protection
 import kotlin.math.abs
 import kotlin.math.sqrt
 
-/**
- * Pure-Kotlin stealth multi-tap detector for the Vault lock-screen emblem.
- * Counts rapid taps within [windowMillis] and fires once [requiredTaps] is reached,
- * then enforces [cooldownMillis] to prevent accidental duplicate triggers.
- */
 class StealthMultiTapDetector(
     private val requiredTaps: Int = DEFAULT_REQUIRED_TAPS,
     private val windowMillis: Long = DEFAULT_WINDOW_MILLIS,
@@ -68,21 +63,6 @@ sealed class ShakeSampleOutcome {
     data object Triggered : ShakeSampleOutcome()
 }
 
-/**
- * Hardened pure-Kotlin foreground accelerometer shake detector.
- *
- * Defenses against false triggers from drops, car bumps, and accidental handling:
- * 1. Free-fall / drop detection: total acceleration below [freeFallThresholdMs2] (~0.36g)
- *    engages a [dropSuppressionMillis] lockout and clears any pending peaks so a dropped
- *    phone hitting the floor and bouncing cannot trigger a wipe.
- * 2. Extreme impact ceiling: shocks above [maxShakeG] (~12g) are treated as hard drop
- *    impacts rather than hand shakes and trigger the drop suppression lockout.
- * 3. Bidirectional rhythm requirement: consecutive peaks must reverse direction
- *    (unit-vector dot product <= [maxReversalDot]), rejecting repeated vertical car bumps
- *    or one-way jolts.
- * 4. Tight rhythmic cadence: peaks must be spaced between [minPeakSpacingMillis] and
- *    [maxPeakGapMillis], reaching [requiredPeaks] alternating peaks within [windowMillis].
- */
 class DuressShakeDetector(
     private val thresholdG: Double = DEFAULT_THRESHOLD_G,
     private val maxShakeG: Double = DEFAULT_MAX_SHAKE_G,
@@ -130,7 +110,6 @@ class DuressShakeDetector(
         val dz = az.toDouble()
         val magnitude = sqrt((dx * dx) + (dy * dy) + (dz * dz))
 
-        // 1. Free-fall detection suppresses the subsequent impact spike and bounce.
         if (magnitude < freeFallThresholdMs2) {
             engageDropSuppression(timestampMillis)
             return ShakeSampleOutcome.DropSuppressed
@@ -147,7 +126,6 @@ class DuressShakeDetector(
 
         val netG = abs(magnitude - GRAVITY_STANDARD) / GRAVITY_STANDARD
 
-        // 2. Hard impact ceiling rejects concrete drops even if free-fall sample was missed.
         if (netG > maxShakeG) {
             engageDropSuppression(timestampMillis)
             return ShakeSampleOutcome.DropSuppressed
@@ -157,14 +135,12 @@ class DuressShakeDetector(
             return ShakeSampleOutcome.Ignored
         }
 
-        // 3. Reject impact ringing faster than human wrist oscillation.
         if (lastAcceptedPeakMillis != Long.MIN_VALUE &&
             timestampMillis - lastAcceptedPeakMillis < minPeakSpacingMillis
         ) {
             return ShakeSampleOutcome.Ignored
         }
 
-        // 4. Break chain if gap between shakes is too slow (e.g. separate road bumps).
         if (lastAcceptedPeakMillis != Long.MIN_VALUE &&
             timestampMillis - lastAcceptedPeakMillis > maxPeakGapMillis
         ) {
@@ -175,7 +151,6 @@ class DuressShakeDetector(
         val ny = dy / magnitude
         val nz = dz / magnitude
 
-        // 5. Require alternating direction reversal across peaks (rejects one-way jolts).
         if (hasLastDirection) {
             val dot = (nx * lastDirX) + (ny * lastDirY) + (nz * lastDirZ)
             if (dot > maxReversalDot) {

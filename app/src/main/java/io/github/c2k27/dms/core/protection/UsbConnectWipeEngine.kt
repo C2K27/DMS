@@ -57,18 +57,6 @@ sealed class UsbWipeExecutionResult {
     ) : UsbWipeExecutionResult()
 }
 
-/**
- * Pure deterministic policy evaluator for the opt-in USB-Connect Wipe rule.
- *
- * Safety invariants:
- * - Ships OFF by default and requires explicit "ARM USB WIPE" confirmation.
- * - Never executes real wipes for simulated / dry-run signals.
- * - When Trusted Port / Charger Filter is enabled (default), triggers ONLY on
- *   USB data host links, ADB activation, or untrusted USB HID / spoofed audio-HID devices.
- *   Wall chargers, wireless pads, charging-only cables, benign USB-C audio accessories,
- *   and allowlisted hardware IDs are filtered out.
- * - Only activates while the DMS vault is locked, the screen is off, or the keyguard is locked.
- */
 object UsbWipePolicyEvaluator {
 
     const val ARM_CONFIRMATION_PHRASE = "ARM USB WIPE"

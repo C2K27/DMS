@@ -13,12 +13,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
-/**
- * Android Quick Settings Tile ("DMS Lockdown"):
- * One tap from the notification shade or lock screen immediately executes Level 1 Lockdown
- * (lock vault, zero RAM session keys, scrub clipboard & temporary decrypted cache) without
- * needing to open the app.
- */
 class DmsLockdownTileService : TileService() {
 
     private val tileScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)

@@ -2,15 +2,10 @@ package io.github.c2k27.dms.core.risk
 
 import io.github.c2k27.dms.core.storage.RiskLevel
 
-/**
- * Risk Assessment Engine (core.risk):
- * Evaluates combinations of local signals in a correlation window so isolated benign events
- * (ordinary network drop, battery depletion, wall charging) never cause false-positive lockdowns.
- */
 class RiskAssessmentEngine {
 
     companion object {
-        const val CORRELATION_WINDOW_MS = 30L * 60L * 1000L // 30 minutes
+        const val CORRELATION_WINDOW_MS = 30L * 60L * 1000L
     }
 
     private val recentRealSignals = ArrayDeque<SignalEvent>()
@@ -25,10 +20,6 @@ class RiskAssessmentEngine {
         return evaluateSignals(listOf(event), event)
     }
 
-    /**
-     * Pure deterministic evaluation over an explicit signal sequence (used by both live
-     * correlation and isolated Simulation & Testing Mode).
-     */
     fun evaluateSignals(
         windowSignals: List<SignalEvent>,
         latestEvent: SignalEvent
@@ -36,7 +27,6 @@ class RiskAssessmentEngine {
         val types = windowSignals.map { it.type }.toSet()
         val authFailureCount = windowSignals.count { it.type == SignalType.AUTH_FAILURE }
 
-        // Isolated benign signals MUST stay LOW with false-positive suppression
         if (latestEvent.type == SignalType.USB_CHARGING_ONLY && types.size == 1) {
             return RiskEvaluation(
                 level = RiskLevel.LOW,
@@ -97,7 +87,6 @@ class RiskAssessmentEngine {
             }
         }
 
-        // Individual weighted signals
         addWeight(SignalType.AIRPLANE_MODE_ON, 20, "Airplane mode active")
         addWeight(SignalType.AIRPLANE_THRESHOLD_EXCEEDED, 45, "Airplane mode threshold exceeded")
         addWeight(SignalType.USB_DATA_CONNECTED, 40, "USB data/computer host link detected")
@@ -119,7 +108,6 @@ class RiskAssessmentEngine {
             reasons.add("$authFailureCount consecutive authentication failure(s)")
         }
 
-        // High-risk correlation bonuses (classic forensic extraction / Faraday / seizure patterns)
         if (types.contains(SignalType.AIRPLANE_MODE_ON) && types.contains(SignalType.USB_DATA_CONNECTED)) {
             score += 30
             reasons.add("CORRELATION: Network isolation + USB computer link")

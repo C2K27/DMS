@@ -17,10 +17,6 @@ data class AuditRecord(
     val isSimulated: Boolean
 )
 
-/**
- * Audit Engine (core.audit):
- * Maintains minimal, AES-256-GCM encrypted local security-event records with zero external transmission.
- */
 class AuditEngine(
     private val auditEventDao: AuditEventDao,
     private val cryptoEngine: VaultCryptoEngine

@@ -30,11 +30,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
-/**
- * Permitted Foreground Service (foregroundServiceType = specialUse) for real-time local
- * offline monitoring of connectivity transitions, USB data states, ADB setting changes,
- * and active protection timer checks.
- */
 class DmsMonitoringService : Service() {
 
     companion object {
@@ -46,7 +41,7 @@ class DmsMonitoringService : Service() {
             try {
                 ContextCompat.startForegroundService(context, intent)
             } catch (_: Exception) {
-                // Gracefully degrade to WorkManager if OS restricts background FGS start
+
             }
         }
 
@@ -99,7 +94,7 @@ class DmsMonitoringService : Service() {
     }
 
     private fun registerDynamicObservers(app: DmsApplication) {
-        // 1. ConnectivityManager callback for offline connectivity changes / drops
+
         val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onLost(network: Network) {
@@ -114,7 +109,7 @@ class DmsMonitoringService : Service() {
             }
 
             override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
-                // Passive tracking only; avoids noisy logging on routine cellular handoffs
+
             }
         }
         try {
@@ -123,7 +118,6 @@ class DmsMonitoringService : Service() {
         } catch (_: Exception) {
         }
 
-        // 2. USB_STATE + AIRPLANE_MODE dynamic receiver
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(ctx: Context, intent: Intent) {
                 when (intent.action) {
@@ -185,7 +179,6 @@ class DmsMonitoringService : Service() {
         ContextCompat.registerReceiver(this, receiver, filter, ContextCompat.RECEIVER_EXPORTED)
         dynamicReceiver = receiver
 
-        // 3. ContentObserver for Settings.Global.ADB_ENABLED
         val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
             override fun onChange(selfChange: Boolean) {
                 val nowEnabled = MonitoringCoordinator.isAdbEnabled(this@DmsMonitoringService)

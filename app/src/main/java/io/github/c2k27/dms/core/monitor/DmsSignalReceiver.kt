@@ -15,14 +15,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
-/**
- * Direct Boot-aware BroadcastReceiver capturing offline system signals without Wi-Fi or mobile data:
- * - LOCKED_BOOT_COMPLETED / BOOT_COMPLETED (unexpected restarts)
- * - USER_PRESENT (wake/unlock fallback wipe queue drain)
- * - ACTION_AIRPLANE_MODE_CHANGED
- * - ACTION_POWER_CONNECTED / DISCONNECTED (distinguishing wall charging vs USB host)
- * - USB_DEVICE_ATTACHED / DETACHED
- */
 class DmsSignalReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -30,8 +22,6 @@ class DmsSignalReceiver : BroadcastReceiver() {
         val userManager = context.getSystemService(Context.USER_SERVICE) as? UserManager
         val isUserUnlocked = userManager?.isUserUnlocked ?: true
 
-        // During Direct Boot (before first unlock), credential-encrypted storage is locked;
-        // persist markers and armed USB-Connect Wipe fallback entries in Device Protected Storage.
         if (action == Intent.ACTION_LOCKED_BOOT_COMPLETED || !isUserUnlocked) {
             val directBootRepo = DmsPreferencesRepository(context.applicationContext)
             if (action == Intent.ACTION_LOCKED_BOOT_COMPLETED) {
@@ -123,8 +113,7 @@ class DmsSignalReceiver : BroadcastReceiver() {
                                 )
                             }
                             allBenignAudioOrTrusted -> {
-                                // Normal audio-only USB-C headphones or user-allowlisted hardware:
-                                // intentionally do not trigger false-positive USB data lockdowns or wipes.
+
                             }
                             else -> {
                                 app.monitoringCoordinator.handleLiveSignal(

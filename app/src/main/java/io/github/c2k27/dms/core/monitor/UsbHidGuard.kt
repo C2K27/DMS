@@ -20,19 +20,12 @@ enum class UsbHidThreatClass(val code: String, val label: String) {
 data class ConnectedHardwareDevice(
     val deviceIdKey: String,
     val label: String,
-    val sourceType: String, // "USB" or "INPUT"
+    val sourceType: String,
     val interfaceSummary: String,
     val threatClass: UsbHidThreatClass,
     val isTrusted: Boolean
 )
 
-/**
- * Pure deterministic detector for automated hardware keystroke injection (Rubber Ducky / BadUSB).
- *
- * Human typing (even 120 WPM) averages ~90-140ms per key. Automated HID payloads routinely
- * inject >= 10 key-down events inside <= 350ms (<= 25-35ms average gap).
- * Ignores software IME / virtual keyboards (`deviceId <= 0`).
- */
 class KeystrokeBurstDetector(
     private val burstCountThreshold: Int = 10,
     private val maxWindowMillis: Long = 350L,
@@ -76,25 +69,11 @@ class KeystrokeBurstDetector(
     }
 }
 
-/**
- * Offline USB Interface & External Hardware Keyboard Inspector.
- *
- * Detects classic BadUSB / Rubber Ducky / spoofed USB-C headphone DAC attacks by inspecting
- * real Android `UsbInterface` classes and `InputDevice` descriptors without root privileges:
- * - Audio-only USB-C headphones (`USB_CLASS_AUDIO` without HID keyboard) -> BENIGN_AUDIO
- * - Composite `USB_CLASS_AUDIO` + `USB_CLASS_HID` keyboard protocol -> COMPOSITE_AUDIO_HID_SPOOF
- * - Untrusted `USB_CLASS_HID` keyboard or external hardware keyboard -> UNTRUSTED_HID_KEYBOARD
- * - User-allowlisted `VID:PID` or descriptor IDs -> TRUSTED_HARDWARE
- */
 object UsbHidGuard {
 
-    // USB HID Interface Subclass/Protocol constants (USB HID 1.11 spec)
     private const val HID_SUBCLASS_BOOT = 1
     private const val HID_PROTOCOL_KEYBOARD = 1
 
-    /**
-     * Pure deterministic classification helper for unit testing and live inspection.
-     */
     fun classifyUsbInterfaces(
         hasAudioInterface: Boolean,
         hasHidKeyboardInterface: Boolean,
@@ -138,8 +117,7 @@ object UsbHidGuard {
                     ) {
                         hasHidKeyboard = true
                     } else {
-                        // Media/volume buttons on legitimate USB-C headsets typically use
-                        // HID protocol 0 (none) rather than boot keyboard protocol 1.
+
                         hasHidConsumer = true
                     }
                 }
@@ -207,10 +185,6 @@ object UsbHidGuard {
         )
     }
 
-    /**
-     * Scans both UsbManager attached peripherals and InputManager external alphabetic keyboards,
-     * deduplicating by hardware key so a USB keyboard appears once with its richest interface summary.
-     */
     fun scanConnectedHardware(
         context: Context,
         trustedIds: Set<String>
@@ -224,7 +198,7 @@ object UsbHidGuard {
                 byKey[inspected.deviceIdKey] = inspected
             }
         } catch (_: Exception) {
-            // Ignore restricted USB host queries on devices without OTG
+
         }
 
         try {
@@ -236,7 +210,7 @@ object UsbHidGuard {
                 if (existing == null) {
                     byKey[inspected.deviceIdKey] = inspected
                 } else if (existing.threatClass == UsbHidThreatClass.BENIGN_AUDIO && !inspected.isTrusted) {
-                    // USB device exposed Audio over UsbManager AND registered an external alphabetic keyboard!
+
                     byKey[inspected.deviceIdKey] = existing.copy(
                         interfaceSummary = "${existing.interfaceSummary} + EXTERNAL_HID_KEYBOARD",
                         threatClass = UsbHidThreatClass.COMPOSITE_AUDIO_HID_SPOOF
@@ -244,7 +218,7 @@ object UsbHidGuard {
                 }
             }
         } catch (_: Exception) {
-            // Best-effort input enumeration
+
         }
 
         return byKey.values.toList()

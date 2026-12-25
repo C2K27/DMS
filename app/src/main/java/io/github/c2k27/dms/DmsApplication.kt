@@ -21,11 +21,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
-/**
- * Direct Boot-safe Application container wiring all 7 decoupled engines via lazy constructor
- * injection so LOCKED_BOOT_COMPLETED broadcasts never touch credential-encrypted storage
- * before the user unlocks the device.
- */
 class DmsApplication : Application() {
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -86,7 +81,7 @@ class DmsApplication : Application() {
         val userManager = getSystemService(Context.USER_SERVICE) as? UserManager
         val isUnlocked = userManager?.isUserUnlocked ?: true
         if (!isUnlocked) {
-            // Direct Boot mode: defer Room/DataStore/WorkManager init until device is unlocked
+
             return
         }
 

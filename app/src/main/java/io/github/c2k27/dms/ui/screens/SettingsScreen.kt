@@ -141,7 +141,7 @@ fun SettingsScreen(
     var duressDialogSilentPhrase by remember { mutableStateOf("") }
     var showConfirmSilentEraseDialog by remember { mutableStateOf(false) }
     var silentEraseConfirmText by remember { mutableStateOf("") }
-    var pendingArmGesture by remember { mutableStateOf<String?>(null) } // "logo" or "shake"
+    var pendingArmGesture by remember { mutableStateOf<String?>(null) }
     var showDryRunDialog by remember { mutableStateOf(false) }
 
     var showAdvancedSection by remember { mutableStateOf(false) }
@@ -164,7 +164,7 @@ fun SettingsScreen(
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 20.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
-        // 1. Everyday Lock & Screen Privacy
+
         item(key = "settings_privacy") {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Column {
@@ -231,7 +231,6 @@ fun SettingsScreen(
             }
         }
 
-        // 2. Offline Backup & Health Check Shortcut
         item(key = "settings_backup") {
             val health = state.policy.backupHealthStatus
             val healthTone = when (health) {
@@ -293,7 +292,6 @@ fun SettingsScreen(
             }
         }
 
-        // 3. Duress PIN & Opt-In Stealth Wipe Gestures
         item(key = "settings_duress") {
             val anyDuressArmed = state.policy.duressPinConfigured ||
                 state.policy.duressLogoTapGestureEnabled ||
@@ -459,7 +457,6 @@ fun SettingsScreen(
             }
         }
 
-        // 3B. Opt-In USB-Connect Wipe Rule
         item(key = "settings_usb_connect_wipe") {
             UsbConnectWipeSection(
                 state = state,
@@ -473,7 +470,6 @@ fun SettingsScreen(
             )
         }
 
-        // 4. Collapsible Advanced Drawer (Closed by Default)
         item(key = "settings_advanced_toggle") {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 DmsCard {
@@ -541,7 +537,6 @@ fun SettingsScreen(
             }
         }
 
-        // 5. About DMS & Optional Monero Support
         item(key = "settings_about") {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -642,7 +637,6 @@ fun SettingsScreen(
         }
     }
 
-    // Dialog 1: Change PIN
     if (showChangePinDialog) {
         AlertDialog(
             onDismissRequest = { showChangePinDialog = false },
@@ -693,7 +687,6 @@ fun SettingsScreen(
         )
     }
 
-    // Dialog 2: Set Duress PIN with Explicit Decoy Vault vs Silent Wipe Selection
     if (showDuressPinDialog) {
         val dialogIsSilentWipe = duressDialogMode == DuressActionMode.SILENT_CRYPTOGRAPHIC_ERASE
         val pinMatchValid = duressPinInput.length >= 6 && duressPinInput == duressPinConfirm
@@ -794,7 +787,6 @@ fun SettingsScreen(
         )
     }
 
-    // Dialog 3: Confirm Silent Wipe for Duress PIN
     if (showConfirmSilentEraseDialog) {
         AlertDialog(
             onDismissRequest = { showConfirmSilentEraseDialog = false },
@@ -844,7 +836,6 @@ fun SettingsScreen(
         )
     }
 
-    // Dialog 4: Arm Stealth Gesture Confirmation
     pendingArmGesture?.let { target ->
         ArmDuressGestureDialog(
             gestureTitle = if (target == "logo") "Lock-Logo 7-Tap Wipe" else "Lock-Screen Shake + Tap Wipe",
@@ -866,7 +857,6 @@ fun SettingsScreen(
         )
     }
 
-    // Dialog 5: Safe Dry-Run Practice Modal
     if (showDryRunDialog) {
         DuressDryRunTestDialog(
             onSetDryRunActive = onSetDuressDryRunActive,
@@ -874,7 +864,6 @@ fun SettingsScreen(
         )
     }
 
-    // Dialog 6: Master Key Rotation Confirm
     if (showRotateKeyDialog) {
         AlertDialog(
             onDismissRequest = { showRotateKeyDialog = false },
@@ -906,7 +895,6 @@ fun SettingsScreen(
         )
     }
 
-    // Dialog 7: Authorized Device Factory Reset
     if (showWipeDialog) {
         AlertDialog(
             onDismissRequest = { showWipeDialog = false },

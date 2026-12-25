@@ -19,11 +19,6 @@ import io.github.c2k27.dms.ui.theme.DmsLogoCoral
 import io.github.c2k27.dms.ui.theme.DmsLogoIndigo
 import io.github.c2k27.dms.ui.theme.DmsLogoViolet
 
-/**
- * Crisp vector logo mark matching the DMS ghost emblem:
- * minimalist line-art ghost silhouette with floating halo, two short antennae,
- * 'X' left eye, 'O' right eye, and coral-to-indigo gradient stroke.
- */
 @Composable
 fun DmsLogoMark(
     modifier: Modifier = Modifier,
@@ -51,7 +46,6 @@ fun DmsLogoMark(
             join = StrokeJoin.Round
         )
 
-        // 1. Floating Halo (top oval)
         drawOval(
             brush = gradient,
             topLeft = Offset(w * 0.28f, h * 0.06f),
@@ -59,7 +53,6 @@ fun DmsLogoMark(
             style = strokeStyle
         )
 
-        // 2. Two short antennae
         drawLine(
             brush = gradient,
             start = Offset(w * 0.34f, h * 0.28f),
@@ -75,9 +68,8 @@ fun DmsLogoMark(
             cap = StrokeCap.Round
         )
 
-        // 3. Ghost body silhouette with 3-wave hem
         val bodyPath = Path().apply {
-            // Left vertical wall up to rounded dome
+
             moveTo(w * 0.19f, h * 0.84f)
             lineTo(w * 0.19f, h * 0.50f)
             cubicTo(
@@ -85,9 +77,9 @@ fun DmsLogoMark(
                 w * 0.81f, h * 0.22f,
                 w * 0.81f, h * 0.50f
             )
-            // Right vertical wall down
+
             lineTo(w * 0.81f, h * 0.84f)
-            // Three wavy lobes along bottom hem (right -> center -> left)
+
             cubicTo(
                 w * 0.81f, h * 0.94f,
                 w * 0.66f, h * 0.94f,
@@ -107,7 +99,6 @@ fun DmsLogoMark(
         }
         drawPath(path = bodyPath, brush = gradient, style = strokeStyle)
 
-        // 4. Left Eye: 'X'
         val xLeft = w * 0.32f
         val xRight = w * 0.44f
         val eyeTop = h * 0.44f
@@ -127,7 +118,6 @@ fun DmsLogoMark(
             cap = StrokeCap.Round
         )
 
-        // 5. Right Eye: 'O'
         drawCircle(
             brush = gradient,
             radius = w * 0.062f,

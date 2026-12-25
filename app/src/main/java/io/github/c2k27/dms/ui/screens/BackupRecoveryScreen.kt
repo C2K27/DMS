@@ -90,7 +90,7 @@ fun BackupRecoveryScreen(
     var restorePassword by remember { mutableStateOf("") }
     var showCustomDaysDialog by remember { mutableStateOf(false) }
     var customDaysInput by remember { mutableStateOf(state.policy.customBackupReminderDays.toString()) }
-    var pendingRestoreAction by remember { mutableStateOf<String?>(null) } // "test" or "live"
+    var pendingRestoreAction by remember { mutableStateOf<String?>(null) }
 
     val createBackupLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/octet-stream")
@@ -127,7 +127,7 @@ fun BackupRecoveryScreen(
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 20.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
-        // 1. Header & Backup Health Check Card
+
         item(key = "last_backup_card") {
             val health = state.policy.backupHealthStatus
             val healthTone = when (health) {
@@ -246,7 +246,6 @@ fun BackupRecoveryScreen(
             }
         }
 
-        // 2. Reminder Schedule
         item(key = "reminder_schedule_card") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SectionHeader(title = "Reminder Schedule")
@@ -280,7 +279,6 @@ fun BackupRecoveryScreen(
             }
         }
 
-        // 3. Export .dmsvault Container (Local / USB OTG)
         item(key = "export_container_card") {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -333,7 +331,6 @@ fun BackupRecoveryScreen(
             }
         }
 
-        // 4. Verify Integrity & Non-Destructive Restoration Test
         item(key = "verify_restore_card") {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -428,7 +425,6 @@ fun BackupRecoveryScreen(
             }
         }
 
-        // 5. Offline 24-Word / Hex Recovery Key Generator
         item(key = "recovery_key_card") {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -502,7 +498,6 @@ fun BackupRecoveryScreen(
             }
         }
 
-        // 6. Recovery Protocol
         item(key = "recovery_instructions") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SectionHeader(title = "Offline Recovery Protocol")

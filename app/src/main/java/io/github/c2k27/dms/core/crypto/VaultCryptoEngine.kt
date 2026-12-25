@@ -44,15 +44,6 @@ data class PinCredential(
     val hashBase64: String
 )
 
-/**
- * Encryption Engine (core.crypto):
- * - Per-file AES-256-GCM DEK wrapped by epoch-versioned AndroidKeyStore master key (KEK)
- * - Authenticated Associated Data (AAD) binding item IDs to DEK wrap, file body, and metadata (v2)
- * - Atomic Master KEK epoch rotation with immediate unwrap verification
- * - In-memory volatile session key cleared via zeroization on lock/invalidation
- * - Constant-time PBKDF2-HMAC-SHA256 PIN verification
- * - Local audit record encryption via dedicated audit key
- */
 class VaultCryptoEngine(
     private val keyStoreManager: VaultKeyProvider
 ) {
@@ -136,11 +127,6 @@ class VaultCryptoEngine(
 
     fun destroyAuditKey(): Boolean = keyStoreManager.destroyAuditKey()
 
-    /**
-     * Encrypts [inputStream] into [destinationFile] using a fresh per-file AES-256-GCM key,
-     * wraps the per-file key with the active AndroidKeyStore master key, binds item-ID AAD when
-     * [itemId] is provided (v2), and zeroizes raw key bytes.
-     */
     fun encryptFileToVault(
         inputStream: InputStream,
         destinationFile: File,
@@ -204,10 +190,6 @@ class VaultCryptoEngine(
         }
     }
 
-    /**
-     * Unwraps the dedicated per-file AES key via AndroidKeyStore and decrypts [sourceFile] into [outputStream].
-     * Enforces item-ID AAD on v2/v3 items so wrapped keys or file blobs cannot be swapped across records.
-     */
     fun decryptVaultFile(
         sourceFile: File,
         wrappedKeyBase64: String,
@@ -282,11 +264,6 @@ class VaultCryptoEngine(
         }
     }
 
-    /**
-     * Re-wraps a single file's DEK from [oldEpoch] to [newEpoch] with v2 item-ID AAD binding
-     * and immediately verifies the re-wrapped ciphertext can be unwrapped by [newEpoch].
-     * Legacy v1 file bodies remain untouched on disk and transition to [FORMAT_V3_ROTATED_V1_BODY].
-     */
     fun rewrapDekBetweenEpochs(
         wrappedKeyBase64: String,
         keyIvBase64: String,
@@ -343,10 +320,6 @@ class VaultCryptoEngine(
         }
     }
 
-    /**
-     * Re-encrypts a vault item's metadata JSON from [oldEpoch] to [newEpoch] with v2 item-ID AAD
-     * and immediately verifies round-trip decryption under [newEpoch].
-     */
     fun reencryptMetadataBetweenEpochs(
         ciphertextBase64: String,
         ivBase64: String,

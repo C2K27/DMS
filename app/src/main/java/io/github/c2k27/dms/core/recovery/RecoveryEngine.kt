@@ -69,14 +69,6 @@ data class RestoreTestReport(
     val formatVersion: Int = RecoveryEngine.FORMAT_VERSION_V2
 )
 
-/**
- * Recovery Engine (core.recovery):
- * - Exports streaming binary `DMSVAULT_V2` containers (64 KiB chunked AES-256-GCM AEAD,
- *   PBKDF2-HMAC-SHA256 + HKDF-SHA-256 domain separation, authenticated header and footer,
- *   encrypted folder/tag metadata, zero whole-vault RAM buffering).
- * - Maintains full read/verify/test/restore compatibility with legacy `DMSVAULT_V1` JSON archives.
- * - Generates offline 24-word + hex recovery keys.
- */
 class RecoveryEngine(
     private val context: Context,
     private val vaultRepository: VaultRepository,
@@ -107,7 +99,6 @@ class RecoveryEngine(
         private const val V2_MAX_CHUNK_SIZE = 4 * 1024 * 1024
         private const val V2_MAX_META_FRAME_BYTES = 1024 * 1024
 
-        // Deterministic 256-word technical wordlist (1 byte -> 1 word; 24 words = 192 bits)
         private val WORDLIST: List<String> = listOf(
             "anchor", "argon", "armor", "aspen", "atlas", "audit", "axiom", "badge",
             "basalt", "beacon", "beryl", "binary", "bison", "blade", "block", "bolt",
@@ -203,10 +194,6 @@ class RecoveryEngine(
         }
     }
 
-    /**
-     * Streams all active encrypted vault objects into a binary `DMSVAULT_V2` container using
-     * 64 KiB chunked AES-256-GCM AEAD and HKDF-SHA-256 per-object subkeys.
-     */
     suspend fun exportEncryptedContainer(
         outputStream: OutputStream,
         recoveryPassword: String,
@@ -373,11 +360,6 @@ class RecoveryEngine(
         }
     }
 
-    /**
-     * Non-destructive restoration test: validates container structure, derives keys, authenticates
-     * every metadata frame and chunk AEAD tag, checks every embedded file SHA-256 and footer MAC
-     * without touching live vault files or keys. Supports both `DMSVAULT_V2` and legacy `DMSVAULT_V1`.
-     */
     suspend fun runNonDestructiveRestoreTestFromUri(
         uri: Uri,
         recoveryPassword: String
@@ -473,7 +455,6 @@ class RecoveryEngine(
                 }
                 discardExactBytes(din, metaCtLen, skipBuffer)
 
-                // 4-byte nonce prefix
                 readExactBytes(din, 4)
 
                 var reachedFinal = false
@@ -499,7 +480,7 @@ class RecoveryEngine(
             if (totalPlainBytes < 0L) {
                 throw IllegalArgumentException("Invalid trailing total byte count.")
             }
-            readExactBytes(din, 32) // footer HMAC
+            readExactBytes(din, 32)
             if (din.read() != -1) {
                 throw IllegalArgumentException("Unexpected trailing bytes after DMSVEND2 trailer.")
             }
@@ -944,17 +925,17 @@ class RecoveryEngine(
     ): ByteArray {
         val baos = ByteArrayOutputStream(V2_HEADER_CORE_BYTES)
         DataOutputStream(baos).use { out ->
-            out.write(MAGIC_V2)                          // 8B
-            out.writeShort(FORMAT_VERSION_V2)            // 2B
-            out.writeByte(CIPHER_SUITE_AES256_GCM_CHUNKED.toInt()) // 1B
-            out.writeByte(KDF_ID_PBKDF2_HMAC_SHA256.toInt())       // 1B
-            out.writeInt(kdfIterations)                  // 4B
-            out.writeInt(0)                              // 4B reserved
-            out.writeInt(0)                              // 4B reserved
-            out.write(salt)                              // 32B
-            out.writeInt(chunkSize)                      // 4B
-            out.writeLong(createdAt)                     // 8B
-            out.writeInt(objectCount)                    // 4B
+            out.write(MAGIC_V2)
+            out.writeShort(FORMAT_VERSION_V2)
+            out.writeByte(CIPHER_SUITE_AES256_GCM_CHUNKED.toInt())
+            out.writeByte(KDF_ID_PBKDF2_HMAC_SHA256.toInt())
+            out.writeInt(kdfIterations)
+            out.writeInt(0)
+            out.writeInt(0)
+            out.write(salt)
+            out.writeInt(chunkSize)
+            out.writeLong(createdAt)
+            out.writeInt(objectCount)
         }
         return baos.toByteArray()
     }
@@ -988,8 +969,8 @@ class RecoveryEngine(
         if (kdfIterations < 10_000 || kdfIterations > 5_000_000) {
             throw IllegalArgumentException("KDF iteration count out of bounds: $kdfIterations.")
         }
-        bb.int // reserved1
-        bb.int // reserved2
+        bb.int
+        bb.int
         val salt = ByteArray(V2_SALT_BYTES).also { bb.get(it) }
         val chunkSize = bb.int
         if (chunkSize < V2_MIN_CHUNK_SIZE || chunkSize > V2_MAX_CHUNK_SIZE) {

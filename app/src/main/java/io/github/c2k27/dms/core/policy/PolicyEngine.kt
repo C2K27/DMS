@@ -26,14 +26,6 @@ data class PolicyDecision(
     val summary: String
 )
 
-/**
- * Policy Engine (core.policy):
- * Translates user-defined rules + risk assessment into concrete protective actions.
- * Hard safety invariants:
- * - Ordinary charging never triggers alerts or lockdowns.
- * - Airplane mode NEVER triggers cryptographic erasure or full-device factory reset.
- * - Full-device factory reset is NEVER dispatched automatically by signals or timers.
- */
 class PolicyEngine {
 
     fun evaluate(
@@ -45,7 +37,6 @@ class PolicyEngine {
         var attention = false
         var attentionReason = ""
 
-        // 1. Ordinary wall charging is explicitly ignored when configured
         if (event.type == SignalType.USB_CHARGING_ONLY && config.ignoreChargingOnly) {
             return PolicyDecision(
                 actions = emptySet(),
@@ -55,14 +46,12 @@ class PolicyEngine {
             )
         }
 
-        // Always record audit event for significant signals
         actions.add(PolicyAction.LOG_AUDIT_EVENT)
 
-        // 2. Event-specific rules
         when (event.type) {
             SignalType.AIRPLANE_THRESHOLD_EXCEEDED -> {
                 if (config.airplaneProtectionEnabled) {
-                    // Map ONLY user-configured Level 1 responses (never erasure/wipe)
+
                     config.airplaneResponses.forEach { response ->
                         actions.add(mapResponseToAction(response))
                     }
@@ -166,7 +155,6 @@ class PolicyEngine {
             event.type == SignalType.BADUSB_UNTRUSTED_HID ||
             event.type == SignalType.BADUSB_INJECTION_BURST
 
-        // 3. Risk-level escalation rules (for correlated multi-signal threats)
         if (risk.level == RiskLevel.HIGH &&
             event.type != SignalType.INACTIVITY_ERASE_EXPIRED &&
             (!isBadUsbEvent || (config.badUsbGuardEnabled && config.badUsbAutoLockEnabled))

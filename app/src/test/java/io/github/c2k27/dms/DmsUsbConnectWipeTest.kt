@@ -128,7 +128,6 @@ class DmsUsbConnectWipeTest {
         assertEquals(10, defaultPolicy.usbWipeGraceDelaySeconds)
         assertTrue(defaultPolicy.usbWipeTrustedPortFilterEnabled)
 
-        // Disarmed ignores everything
         val disarmedEval = UsbWipePolicyEvaluator.evaluateTrigger(
             config = defaultPolicy,
             event = SignalEvent(SignalType.USB_DATA_CONNECTED, detail = "PC host"),
@@ -138,7 +137,6 @@ class DmsUsbConnectWipeTest {
         )
         assertEquals(UsbWipeDecision.IGNORED_DISARMED, disarmedEval.decision)
 
-        // Armed with Trusted Port Filter ON ignores wall/AC chargers
         val armedLocked = defaultPolicy.copy(
             usbConnectWipeEnabled = true,
             isVaultLocked = true,
@@ -154,7 +152,6 @@ class DmsUsbConnectWipeTest {
         )
         assertEquals(UsbWipeDecision.IGNORED_FILTERED_PORT_OR_CHARGER, chargerEval.decision)
 
-        // Data host, ADB, and untrusted USB HID trigger grace delay when locked
         for (signal in listOf(
             SignalType.USB_DATA_CONNECTED,
             SignalType.ADB_ENABLED_CHANGE,
@@ -171,7 +168,6 @@ class DmsUsbConnectWipeTest {
             assertEquals("Expected grace delay for $signal", UsbWipeDecision.START_GRACE_DELAY, eval.decision)
         }
 
-        // Strict mode (Trusted Port Filter OFF) also triggers on charging-only USB
         val strictEval = UsbWipePolicyEvaluator.evaluateTrigger(
             config = armedLocked.copy(usbWipeTrustedPortFilterEnabled = false, usbWipeGraceDelaySeconds = 0),
             event = SignalEvent(SignalType.USB_CHARGING_ONLY, detail = "Unknown USB power"),
@@ -191,7 +187,6 @@ class DmsUsbConnectWipeTest {
             usbWipeTrustedPortFilterEnabled = true
         )
 
-        // Vault unlocked + screen ON + keyguard unlocked -> ignored cleanly
         val activeUseEval = UsbWipePolicyEvaluator.evaluateTrigger(
             config = armedUnlocked,
             event = SignalEvent(SignalType.USB_DATA_CONNECTED, detail = "Owner plugged PC while unlocked"),
@@ -201,7 +196,6 @@ class DmsUsbConnectWipeTest {
         )
         assertEquals(UsbWipeDecision.IGNORED_UNLOCKED_SCREEN_ON, activeUseEval.decision)
 
-        // Screen OFF even if vault session hadn't locked yet -> triggers!
         val screenOffEval = UsbWipePolicyEvaluator.evaluateTrigger(
             config = armedUnlocked,
             event = SignalEvent(SignalType.USB_DATA_CONNECTED, detail = "Plugged while screen off"),
@@ -211,7 +205,6 @@ class DmsUsbConnectWipeTest {
         )
         assertEquals(UsbWipeDecision.TRIGGER_IMMEDIATE, screenOffEval.decision)
 
-        // Simulated events NEVER trigger real wipe
         val simEval = UsbWipePolicyEvaluator.evaluateTrigger(
             config = armedUnlocked.copy(isVaultLocked = true),
             event = SignalEvent(SignalType.USB_DATA_CONNECTED, detail = "SIM", isSimulated = true),
@@ -262,13 +255,11 @@ class DmsUsbConnectWipeTest {
         assertNotNull(preferences.peekFallbackUsbWipe())
         assertEquals(1, db.vaultFileDao().getActiveFilesOnce().size)
 
-        // Owner unlocks with primary PIN 4 seconds later (before 10s deadline)
         val outcome = coordinator.cancelPendingUsbWipeOnOwnerAuth(nowMillis = t0 + 4_000L)
         assertEquals(UsbGraceCancelOutcome.CANCELLED_BY_OWNER, outcome)
         assertNull(preferences.peekFallbackUsbWipe())
         assertEquals(0L, preferences.getPolicySnapshot().usbWipePendingDeadlineMillis)
 
-        // Vault file remains completely intact and decryptable
         assertEquals(1, db.vaultFileDao().getActiveFilesOnce().size)
         val decrypted = String(vaultRepo.decryptToBytes(created.entity), Charsets.UTF_8)
         assertEquals("Must survive cancelled plug", decrypted)
@@ -304,7 +295,6 @@ class DmsUsbConnectWipeTest {
             SignalEvent(SignalType.USB_DATA_CONNECTED, timestamp = t0, detail = "Forensic host")
         )
 
-        // Owner tries to cancel 5 seconds later (deadline was t0 + 3s) -> overdue wipe runs!
         val outcome = coordinator.cancelPendingUsbWipeOnOwnerAuth(nowMillis = t0 + 5_000L)
         assertEquals(UsbGraceCancelOutcome.EXPIRED_WIPE_EXECUTED, outcome)
         assertEquals(0, db.vaultFileDao().getActiveFilesOnce().size)
@@ -370,11 +360,9 @@ class DmsUsbConnectWipeTest {
             )
         }
 
-        // Simulate Direct Boot (device booted, user not unlocked yet)
         val userManager = context.getSystemService(Context.USER_SERVICE) as UserManager
         Shadows.shadowOf(userManager).setUserUnlocked(false)
 
-        // 1. Wall AC charger during Direct Boot must NOT enqueue a fallback wipe
         val stickyAc = Intent(Intent.ACTION_BATTERY_CHANGED).apply {
             putExtra(BatteryManager.EXTRA_PLUGGED, BatteryManager.BATTERY_PLUGGED_AC)
         }
@@ -382,14 +370,12 @@ class DmsUsbConnectWipeTest {
         DmsSignalReceiver().onReceive(context, Intent(Intent.ACTION_POWER_CONNECTED))
         assertNull(preferences.peekFallbackUsbWipe())
 
-        // 2. USB device attach during Direct Boot MUST enqueue fallback wipe in Device Protected Storage
         DmsSignalReceiver().onReceive(context, Intent(UsbManager.ACTION_USB_DEVICE_ATTACHED))
         val queued = preferences.peekFallbackUsbWipe()
         assertNotNull(queued)
         assertTrue(queued!!.queuedDuringDirectBootOrBlocked)
         assertEquals(UsbWipeTarget.APP_VAULT_ONLY, queued.target)
 
-        // 3. User unlocks phone -> coordinator drains Fallback Wipe Queue and executes vault wipe
         Shadows.shadowOf(userManager).setUserUnlocked(true)
         val protectionEngine = ProtectionEngine(context, cryptoEngine, preferences, db.vaultFileDao(), auditEngine)
         val coordinator = MonitoringCoordinator(
@@ -410,7 +396,7 @@ class DmsUsbConnectWipeTest {
 
     @Test
     fun fullDeviceResetDispatchesWhenAdminActiveAndFallsBackImmediatelyWhenMissingOrOemBlocked() = runBlocking {
-        // Case A: Device Admin OFF -> falls back immediately to zero-trace App Vault wipe
+
         vaultRepo.createEncryptedNote("Case A", "Admin missing fallback").getOrThrow()
         val engineNoAdmin = ProtectionEngine(context, cryptoEngine, preferences, db.vaultFileDao(), auditEngine)
         assertFalse(engineNoAdmin.isDeviceAdminActive())
@@ -424,11 +410,9 @@ class DmsUsbConnectWipeTest {
         assertTrue((fallbackNoAdmin as UsbWipeExecutionResult.VaultWiped).fallbackFromDeviceReset)
         assertEquals(0, db.vaultFileDao().getActiveFilesOnce().size)
 
-        // Activate Device Admin in Robolectric shadow
         val dpm = context.getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
         Shadows.shadowOf(dpm).setActiveAdmin(engineNoAdmin.adminComponent)
 
-        // Case B: Device Admin ACTIVE -> dispatches wipeData(0) cleanly
         var wipeFlagsObserved: Int? = null
         val engineWithAdmin = ProtectionEngine(
             context = context,
@@ -448,8 +432,6 @@ class DmsUsbConnectWipeTest {
         assertTrue(dispatched is UsbWipeExecutionResult.DeviceResetDispatched)
         assertEquals(0, wipeFlagsObserved)
 
-        // Case C: Device Admin ACTIVE but OEM / Android policy throws SecurityException ->
-        // falls back IMMEDIATELY to zero-trace App Vault wipe!
         vaultRepo.createEncryptedNote("Case C", "OEM blocked wipeData fallback").getOrThrow()
         val engineOemBlocked = ProtectionEngine(
             context = context,
@@ -503,7 +485,6 @@ class DmsUsbConnectWipeTest {
         assertEquals(1, db.vaultFileDao().getActiveFilesOnce().size)
         assertEquals("Untouched by simulation", String(vaultRepo.decryptToBytes(created.entity), Charsets.UTF_8))
 
-        // Verify fallback queue clears cleanly when disarmed
         preferences.enqueueFallbackUsbWipe(
             PendingFallbackUsbWipe(
                 eventCode = "USB_DATA_CONNECTED",

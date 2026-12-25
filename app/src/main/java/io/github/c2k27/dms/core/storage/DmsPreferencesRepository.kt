@@ -273,10 +273,6 @@ class DmsPreferencesRepository(private val context: Context) {
         .createDeviceProtectedStorageContext()
         .getSharedPreferences("dms_direct_boot", Context.MODE_PRIVATE)
 
-    /**
-     * Mirrors non-sensitive USB-Connect Wipe rule settings into Device Protected Storage so
-     * Direct Boot broadcasts (prior to first unlock) know whether to queue a fallback wipe.
-     */
     fun syncDirectBootUsbWipeConfig(policy: DmsPolicyConfig) {
         try {
             directBootPrefs().edit()
@@ -305,14 +301,10 @@ class DmsPreferencesRepository(private val context: Context) {
         )
     }
 
-    /**
-     * Persists a pending USB-Connect Wipe in Device Protected Storage so missed attaches during
-     * Direct Boot / sleep or OEM-blocked factory resets still execute on next wake or unlock.
-     */
     fun enqueueFallbackUsbWipe(entry: PendingFallbackUsbWipe) {
         val prefs = directBootPrefs()
         val existingDeadline = prefs.getLong("fallback_usb_wipe_deadline", 0L)
-        // Keep the earliest active deadline if a wipe is already queued
+
         val effectiveDeadline = if (existingDeadline > 0L) {
             minOf(existingDeadline, entry.deadlineMillis)
         } else {
@@ -357,10 +349,6 @@ class DmsPreferencesRepository(private val context: Context) {
             .apply()
     }
 
-    /**
-     * Direct Boot safe storage in Device Protected Storage for recording unexpected restarts
-     * received during LOCKED_BOOT_COMPLETED before credential-encrypted storage is unlocked.
-     */
     fun recordDirectBootEvent(eventCode: String, timestamp: Long = System.currentTimeMillis()) {
         val prefs = directBootPrefs()
         prefs.edit()

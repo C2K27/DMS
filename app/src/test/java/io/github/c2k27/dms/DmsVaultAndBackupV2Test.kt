@@ -129,25 +129,22 @@ class DmsVaultAndBackupV2Test {
         assertEquals("Personal", created.folder)
         assertEquals(listOf("passport", "travel"), created.tags)
 
-        // Rename and update encrypted folder/tags
         val updated = vaultRepo.updateItemMetadata(
             existing = created,
             newLabel = "Passport 2026.pdf",
             newFolder = "IDs",
-            newTags = listOf("#passport", "gov-id", "passport") // dedup + strip '#'
+            newTags = listOf("#passport", "gov-id", "passport")
         ).getOrThrow()
 
         assertEquals("Passport 2026.pdf", updated.displayLabel)
         assertEquals("IDs", updated.folder)
         assertEquals(listOf("passport", "gov-id"), updated.tags)
 
-        // Verify persisted SQLite row contains zero plaintext label/folder/tags
         val persistedEntity = db.vaultFileDao().getById(created.entity.id)!!
         assertFalse(persistedEntity.encryptedMetadataBase64.contains("Passport"))
         assertFalse(persistedEntity.encryptedMetadataBase64.contains("IDs"))
         assertFalse(persistedEntity.encryptedMetadataBase64.contains("gov-id"))
 
-        // Rotate Master Key epoch 1 -> 2 and verify metadata + file bytes stay intact
         val rotation = vaultRepo.rotateMasterKey(currentEpoch = 1).getOrThrow()
         assertEquals(1, rotation.previousEpoch)
         assertEquals(2, rotation.newEpoch)
@@ -164,7 +161,7 @@ class DmsVaultAndBackupV2Test {
 
     @Test
     fun streamingDmsVaultV2MultiChunkRoundTripTamperAndTruncationRejection() = runBlocking {
-        // Create 3 items: 0-byte empty note, small text note, and 150 KiB binary file (>2 chunks at 64 KiB)
+
         val largeBytes = ByteArray(150 * 1024).also { SecureRandom().nextBytes(it) }
         val smallBytes = "Emergency seed recovery checklist".toByteArray(Charsets.UTF_8)
         val emptyBytes = ByteArray(0)
@@ -189,7 +186,6 @@ class DmsVaultAndBackupV2Test {
             bytes = emptyBytes
         ).getOrThrow()
 
-        // Export streaming DMSVAULT_V2 container (lower KDF iterations only in test for speed)
         val archiveOut = ByteArrayOutputStream()
         val exportReport = recoveryEngine.exportEncryptedContainer(
             outputStream = archiveOut,
@@ -204,7 +200,6 @@ class DmsVaultAndBackupV2Test {
         assertEquals((largeBytes.size + smallBytes.size).toLong(), exportReport.totalPayloadBytes)
         assertTrue(archiveBytes.copyOfRange(0, 8).contentEquals("DMSVLT02".toByteArray(Charsets.US_ASCII)))
 
-        // 1. Structural & full-archive SHA-256 verification
         val verifyReport = recoveryEngine.verifyBackupIntegrity(ByteArrayInputStream(archiveBytes))
         assertTrue(verifyReport.isValidFormat)
         assertTrue(verifyReport.sha256Matches)
@@ -212,7 +207,6 @@ class DmsVaultAndBackupV2Test {
         assertEquals(3, verifyReport.fileCount)
         assertEquals(exportReport.containerSha256, verifyReport.containerSha256)
 
-        // 2. Non-destructive restore test passes with right password and rejects wrong password
         val testOk = recoveryEngine.runNonDestructiveRestoreTest(
             ByteArrayInputStream(archiveBytes),
             "correct-horse-battery-staple"
@@ -227,7 +221,6 @@ class DmsVaultAndBackupV2Test {
         )
         assertFalse(testWrongPw.success)
 
-        // 3. Single-bit flip in chunk payload must fail authentication
         val flipped = archiveBytes.copyOf()
         val midIdx = flipped.size / 2
         flipped[midIdx] = (flipped[midIdx].toInt() xor 0x01).toByte()
@@ -238,7 +231,6 @@ class DmsVaultAndBackupV2Test {
             ).success
         )
 
-        // 4. Truncated archive must fail both integrity check and restore test
         val truncated = archiveBytes.copyOf(archiveBytes.size - 20)
         assertFalse(recoveryEngine.verifyBackupIntegrity(ByteArrayInputStream(truncated)).isValidFormat)
         assertFalse(
@@ -248,7 +240,6 @@ class DmsVaultAndBackupV2Test {
             ).success
         )
 
-        // 5. Full live restore into fresh empty vault preserves folder, tags, and exact bytes
         db.vaultFileDao().deleteAll()
         assertEquals(0, db.vaultFileDao().getActiveFilesOnce().size)
 
@@ -360,7 +351,6 @@ class DmsVaultAndBackupV2Test {
             auditEngine = auditEngine
         )
 
-        // Seed primary PIN, rotated epoch-2 key, encrypted file, audit trail, risk signals, and alert state
         val primaryPin = cryptoEngine.hashPin("918273")
         vaultRepo.importDecryptedBytes(
             originalName = "keys.txt",
@@ -402,26 +392,22 @@ class DmsVaultAndBackupV2Test {
             )
         }
 
-        // Execute zero-trace stealth duress wipe and DMS reset
         protectionEngine.executeStealthDuressWipeAndReset(
             riskEngine = riskEngine,
             openCleanEmptySession = true
         )
 
-        // 1. Vault files, ciphertext blobs, and ALL audit logs (zero wipe entry!) must be gone
         assertTrue(db.vaultFileDao().getActiveFilesOnce().isEmpty())
         assertTrue(auditEngine.observeRecentRecords(50).first().isEmpty())
         val vaultDir = java.io.File(context.filesDir, "dms_vault")
         assertFalse(vaultDir.exists() && (vaultDir.listFiles()?.isNotEmpty() == true))
 
-        // 2. Old master key epoch 2 and old audit key destroyed; fresh epoch-1 keys provisioned & session open
         assertEquals(1, cryptoEngine.getActiveMasterKeyEpoch())
         assertTrue(cryptoEngine.isSessionActive())
         assertTrue(keyProvider.getVaultMasterKeyForEpochOrNull(2) == null)
         assertFalse(oldEpoch2Key?.encoded.contentEquals(keyProvider.getOrCreateVaultMasterKey().encoded))
         assertFalse(oldAuditKey.encoded.contentEquals(keyProvider.getOrCreateAuditKey().encoded))
 
-        // 3. Primary PIN preserved while DMS alerts, timers, lockouts, and backup pointers reset cleanly
         val after = prefs.getPolicySnapshot()
         assertTrue(after.pinConfigured)
         assertEquals(primaryPin.saltBase64, after.pinSaltBase64)

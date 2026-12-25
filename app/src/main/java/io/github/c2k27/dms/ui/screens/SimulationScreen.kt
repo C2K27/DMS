@@ -179,7 +179,7 @@ fun SimulationScreen(
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 20.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
-        // 1. Header & Sandbox Notice
+
         item(key = "sim_banner") {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Column {
@@ -205,7 +205,6 @@ fun SimulationScreen(
             }
         }
 
-        // 2. Consolidated Single-Panel Hairline-Divided Scenarios List
         item(key = "sim_scenarios_panel") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SectionHeader(
@@ -252,7 +251,6 @@ fun SimulationScreen(
             }
         }
 
-        // 3. Consolidated Single-Panel Hairline-Divided Dry-Run Output
         item(key = "sim_results_panel") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(

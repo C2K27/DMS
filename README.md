@@ -1,40 +1,35 @@
 # DMS
 
-![DMS Offline Encrypted Vault](docs/dms-banner.jpg)
+<p align="center">
+  <img src="docs/dms-banner.jpg" alt="DMS Offline Encrypted Vault" />
+</p>
 
-Offline, open source Android vault (Android 8.0 to 16) with hardware-backed AES-256-GCM encryption, RAM-only viewers, zero-gallery camera, metadata scrubbing, Duress PIN, and portable `.dmsvault` backups. No internet permission, no accounts, no tracking, and no Google Play Services.
+<p align="center">
+  <a href="https://github.com/C2K27/DMS/releases/latest/download/DMS.apk">
+    <img src="https://img.shields.io/badge/Download-DMS.apk-00C853?style=for-the-badge&logo=android&logoColor=white" alt="Download DMS.apk" />
+  </a>
+  <a href="https://github.com/C2K27/DMS/releases/latest/download/DMS.apk.sha256">
+    <img src="https://img.shields.io/badge/Verify-SHA--256-1E88E5?style=for-the-badge&logo=gnuprivacyguard&logoColor=white" alt="Verify SHA-256 Checksum" />
+  </a>
+  <a href="https://github.com/C2K27/DMS/releases/latest">
+    <img src="https://img.shields.io/badge/GitHub-Latest_Release-24292E?style=for-the-badge&logo=github&logoColor=white" alt="Latest GitHub Release" />
+  </a>
+</p>
 
-## Install
+100% offline, open-source Android privacy vault (Android 8.0 to 16) with zero internet permission, no accounts, no tracking, and no Google Play Services.
 
-* **Latest APK:** [Download DMS.apk](https://github.com/C2K27/DMS/releases/latest/download/DMS.apk)
-* **Checksum:** [DMS.apk.sha256](https://github.com/C2K27/DMS/releases/latest/download/DMS.apk.sha256)
-* **Release Notes:** [Latest GitHub Release](https://github.com/C2K27/DMS/releases/latest)
+## Features
 
-Download `DMS.apk`, verify the SHA-256 checksum, install, set a local PIN, and test rules safely in Simulation Mode first.
+* **Hardware-Backed Encryption:** Per-file AES-256-GCM wrapped by AndroidKeyStore (StrongBox/TEE when available) with PIN or biometric unlock.
+* **Private Capture & Viewers:** RAM-only photo, PDF, and note viewers, direct-to-vault camera, and automatic EXIF/metadata scrubbing.
+* **Dead Man's Switch & Duress:** Inactivity timers, panic lockdown, BadUSB/HID inspection, Duress PIN (Decoy Vault or Silent Wipe), 2-gate lock-screen shake-to-wipe, and opt-in **USB-Connect Wipe** (grace timer, Trusted Port Filter, and Direct Boot fallback queue).
+* **Offline Backups:** Portable encrypted `.dmsvault` exports with 24-word/hex recovery key and built-in integrity checks.
 
-## Core Features
+## Limits
 
-* **Hardware-Backed Vault:** Per-file AES-256-GCM encryption wrapped by AndroidKeyStore (StrongBox/TEE when available) with PIN or biometric unlock.
-* **RAM-Only Viewers & Private Capture:** View photos, PDFs, and notes inside DMS; capture photos straight into the vault without touching DCIM/Gallery; scrub EXIF and file metadata on import.
-* **Local Containment & Duress:** Inactivity timers, panic lockdown, screen privacy toggles, BadUSB/HID inspection, Duress PIN (separate Decoy Vault vs Silent Wipe), hardened 2-gate lock-screen shake-to-wipe, and opt-in **USB-Connect Wipe** (OFF by default, `ARM USB WIPE` confirmation, `0s`/`3s`/`10s`/`30s` grace delay cancelable by primary PIN or biometrics, Trusted Port/Charger Filter, and Direct Boot Fallback Wipe Queue).
-* **Portable Offline Backups:** Export encrypted `.dmsvault` containers (streaming v2 with v1 fallback) to local storage or USB OTG with a 24-word/hex recovery key, backup integrity health checks, and non-destructive restore tests.
-
-## Boundaries & Android OS Limits
-
-* Importing encrypts copies only; DMS cannot silently delete originals stored in other apps.
-* **Kernel USB Enumeration Limit:** User-space Android apps cannot reliably block kernel-level USB enumeration, USB-PD negotiation, or low-level hardware exploits before Android delivers USB/power broadcasts to DMS. USB-Connect Wipe is a best-effort user-space layer on top of Android's lock screen and Keystore encryption.
-* **Device Admin & OEM/MDM Limits:** Full Device Reset requires active Device Admin or Device Owner provisioning and can still be restricted or blocked by phone makers or MDM policies. Whenever Full Device Reset is unavailable or denied, DMS falls back immediately to a zero-trace App Vault wipe (and queues a fallback wipe in Device Protected Storage if interrupted during sleep or Direct Boot).
-* **Zero-Trace Log Trade-Off:** Zero-trace vault wipes erase activity logs along with keys and files, maximizing plausible deniability while also removing local records of tampering or accidental triggers.
-* Real-device verification protocol for physical USB ports, hubs, cars, Doze wake, and Device Admin testing is documented in [docs/USB_CONNECT_WIPE_TESTING.md](docs/USB_CONNECT_WIPE_TESTING.md).
-
-## Build
-
-Requires JDK 21 and Android SDK (API 26 to 36):
-
-```bash
-gradle :app:testDebugUnitTest
-gradle :app:assembleRelease -PdmsDistribution=fdroid
-```
+* Importing encrypts copies only; DMS cannot delete originals held by other apps.
+* Android user-space apps cannot block kernel-level USB enumeration before broadcasts arrive, and Full Device Reset depends on Device Admin and OEM/MDM policy (DMS falls back immediately to a zero-trace vault wipe if blocked).
+* Zero-trace wipes also erase local wipe logs, trading forensic history for deniability.
 
 ## Support (Monero)
 

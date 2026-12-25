@@ -420,12 +420,6 @@ class DmsViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /**
-     * Step 1 of the hardened 2-gate shake-to-wipe flow:
-     * Only arms when the Vault is locked, shake-to-wipe is enabled, and Dry-Run is NOT active.
-     * Opens a quiet 5-second second-gate window that expires silently unless confirmed by tapping
-     * the lock-screen DMS emblem.
-     */
     fun armShakeSecondGate() {
         val current = uiState.value
         if (duressDryRunActiveFlow.value ||
@@ -445,11 +439,6 @@ class DmsViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /**
-     * Step 2 of the hardened 2-gate shake-to-wipe flow:
-     * Executes the stealth wipe only if the second gate is currently armed and Dry-Run is inactive.
-     * Returns true if the second gate consumed the tap and started the wipe.
-     */
     fun tryCompleteShakeSecondGate(): Boolean {
         if (duressDryRunActiveFlow.value) return false
         val current = uiState.value
@@ -472,12 +461,6 @@ class DmsViewModel(application: Application) : AndroidViewModel(application) {
         shakeSecondGateExpiresAtFlow.value = 0L
     }
 
-    /**
-     * Zero-trace stealth duress wipe and clean Dead Man's Switch reset.
-     * Clears all keys, files, logs, alerts, and volatile state, preserves the user's primary PIN,
-     * and quietly opens an empty vault with zero warnings or snackbars.
-     * Strictly blocked while Dry-Run practice mode is active.
-     */
     fun triggerStealthDuressWipe() {
         if (duressDryRunActiveFlow.value) return
         if (!stealthWipeInProgress.compareAndSet(false, true)) return
@@ -603,8 +586,6 @@ class DmsViewModel(application: Application) : AndroidViewModel(application) {
             app.preferences.updatePolicy { it.copy(lastActivityTimestamp = now) }
         }
     }
-
-    // --- Authentication & Session Management ---
 
     fun configurePin(newPin: String) {
         if (newPin.length < 4) {
@@ -741,7 +722,7 @@ class DmsViewModel(application: Application) : AndroidViewModel(application) {
             } else if (cfg.duressPinConfigured &&
                 app.cryptoEngine.verifyPin(pin, cfg.duressPinSaltBase64, cfg.duressPinHashBase64)
             ) {
-                // Coercion-safe silent handling with strictly separate Decoy Vault vs Silent Wipe flows.
+
                 if (cfg.duressActionMode == DuressActionMode.SILENT_CRYPTOGRAPHIC_ERASE) {
                     if (stealthWipeInProgress.compareAndSet(false, true)) {
                         try {
@@ -894,8 +875,6 @@ class DmsViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    // --- Emergency Panic Actions ---
-
     fun triggerPanicTapLevel1() {
         viewModelScope.launch {
             val cfg = app.preferences.getPolicySnapshot()
@@ -945,8 +924,6 @@ class DmsViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
     }
-
-    // --- Vault File Operations ---
 
     fun setVaultSearchQuery(query: String) {
         vaultSearchQueryFlow.value = query
@@ -1069,11 +1046,6 @@ class DmsViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /**
-     * Zero-leak preview router:
-     * - Image, text, and PDF MIME types decrypt strictly in-app inside DMS (zero external handoff).
-     * - Other binary formats (video/archives) use temporary FileProvider handoff.
-     */
     fun openVaultItem(item: VaultItem) {
         val mime = item.mimeType.lowercase()
         when {
@@ -1263,8 +1235,6 @@ class DmsViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    // --- Policy & Rule Configuration ---
-
     fun updatePolicy(transform: (DmsPolicyConfig) -> DmsPolicyConfig) {
         viewModelScope.launch {
             app.preferences.updatePolicy(transform)
@@ -1298,8 +1268,6 @@ class DmsViewModel(application: Application) : AndroidViewModel(application) {
             statusMessageFlow.value = "Inactivity countdown anchor refreshed."
         }
     }
-
-    // --- Backup & Recovery ---
 
     fun generateNewRecoveryKey() {
         viewModelScope.launch {
@@ -1370,8 +1338,6 @@ class DmsViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
     }
-
-    // --- Isolated Simulation & Testing Mode ---
 
     fun runSimulationScenario(scenarioName: String, signals: List<SignalEvent>) {
         viewModelScope.launch {

@@ -278,7 +278,6 @@ fun DuressDryRunTestDialog(
                     style = MaterialTheme.typography.bodySmall
                 )
 
-                // Emblem Practice Pad (serves both 7-tap practice AND shake second-gate practice)
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -341,7 +340,6 @@ fun DuressDryRunTestDialog(
                     )
                 }
 
-                // Hardened Shake + Second-Gate Practice Readout
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -426,7 +424,7 @@ fun SettingsAdvancedDrawer(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        // A. Security Activity Log
+
         DmsCard {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -495,7 +493,6 @@ fun SettingsAdvancedDrawer(
             )
         }
 
-        // B. Encryption Key Rotation
         DmsCard {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -535,7 +532,6 @@ fun SettingsAdvancedDrawer(
             )
         }
 
-        // C. Connected USB Hardware & Device Security Check
         DmsCard {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -651,7 +647,6 @@ fun SettingsAdvancedDrawer(
             }
         }
 
-        // D. Safety Simulator
         DmsCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Outlined.Science, contentDescription = null, tint = DmsTextSecondary, modifier = Modifier.size(18.dp))
@@ -674,7 +669,6 @@ fun SettingsAdvancedDrawer(
             )
         }
 
-        // E. Battery Reliability & Device Admin
         DmsCard {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -745,7 +739,6 @@ fun SettingsAdvancedDrawer(
             }
         }
 
-        // F. Honest Privacy & Android Limits Summary
         DmsCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Outlined.PrivacyTip, contentDescription = null, tint = DmsEmerald, modifier = Modifier.size(18.dp))

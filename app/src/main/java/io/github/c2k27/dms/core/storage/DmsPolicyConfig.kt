@@ -116,9 +116,9 @@ enum class VaultCategoryFilter(val label: String) {
 
 object PinLockoutPolicy {
     fun computeLockoutDurationMs(failedAttempts: Int): Long = when {
-        failedAttempts >= 10 -> 600_000L // 10 minutes
-        failedAttempts >= 8 -> 120_000L  // 2 minutes
-        failedAttempts >= 5 -> 30_000L   // 30 seconds
+        failedAttempts >= 10 -> 600_000L
+        failedAttempts >= 8 -> 120_000L
+        failedAttempts >= 5 -> 30_000L
         else -> 0L
     }
 
@@ -129,7 +129,7 @@ object PinLockoutPolicy {
 }
 
 data class DmsPolicyConfig(
-    // Protection state
+
     val isVaultLocked: Boolean = true,
     val requireFreshAuth: Boolean = true,
     val hideSensitivePreviews: Boolean = true,
@@ -152,7 +152,6 @@ data class DmsPolicyConfig(
     val masterKeyFingerprint: String = "",
     val masterKeyEpoch: Int = 1,
 
-    // Airplane Mode Protection (never triggers full-device wipe alone)
     val airplaneProtectionEnabled: Boolean = true,
     val airplaneThresholdMinutes: Long = 15L,
     val airplaneStartedAtMillis: Long = 0L,
@@ -165,7 +164,6 @@ data class DmsPolicyConfig(
         ProtectiveResponse.LOG_EVENT
     ),
 
-    // USB Connection & BadUSB / Rubber Ducky HID Protection
     val usbProtectionEnabled: Boolean = true,
     val ignoreChargingOnly: Boolean = true,
     val alertOnUsbDataConnection: Boolean = true,
@@ -175,7 +173,6 @@ data class DmsPolicyConfig(
     val badUsbAutoLockEnabled: Boolean = true,
     val trustedUsbDeviceIds: Set<String> = emptySet(),
 
-    // Opt-in USB-Connect Wipe Rule (Dead Man's Switch; OFF by default)
     val usbConnectWipeEnabled: Boolean = false,
     val usbWipeTarget: UsbWipeTarget = UsbWipeTarget.APP_VAULT_ONLY,
     val usbWipeGraceDelaySeconds: Int = 10,
@@ -183,22 +180,19 @@ data class DmsPolicyConfig(
     val usbWipePendingDeadlineMillis: Long = 0L,
     val usbWipePendingReason: String = "",
 
-    // Protection Timers (anchored to lastAuthTimestamp)
     val lastAuthTimestamp: Long = System.currentTimeMillis(),
     val lastActivityTimestamp: Long = System.currentTimeMillis(),
     val inactivityLockEnabled: Boolean = true,
     val inactivityLockMinutes: Long = 15L,
     val inactivityEraseEnabled: Boolean = false,
-    val inactivityEraseMinutes: Long = 43_200L, // 30 days default when enabled
+    val inactivityEraseMinutes: Long = 43_200L,
 
-    // Panic Button Customization (Tap = Level 1 reversible)
     val panicTapLockVault: Boolean = true,
     val panicTapClearClipboard: Boolean = true,
     val panicTapClearTempData: Boolean = true,
     val panicTapHidePreviews: Boolean = true,
     val panicTapLockDeviceScreen: Boolean = false,
 
-    // Backup & Recovery tracking
     val backupReminderSchedule: BackupReminderSchedule = BackupReminderSchedule.MONTHLY,
     val customBackupReminderDays: Long = 14L,
     val lastBackupTimestamp: Long = 0L,
@@ -211,7 +205,6 @@ data class DmsPolicyConfig(
     val lastBackupVerifiedFormatVersion: Int = 0,
     val lastBackupHealthPassed: Boolean = false,
 
-    // Current runtime risk summary
     val currentRiskLevel: RiskLevel = RiskLevel.LOW,
     val lastAttentionReason: String = "",
     val quickSetupDismissed: Boolean = false

@@ -15,11 +15,6 @@ data class SanitizedFileOutput(
     val sanitizationCode: String
 )
 
-/**
- * Strips EXIF, GPS coordinates, camera/device tags, timestamps, and author metadata from
- * imported photos, videos, and documents before vault encryption so zero identifying
- * metadata enters encrypted storage.
- */
 object MetadataSanitizer {
 
     private val EXIF_TAGS_TO_SCRUB = listOf(
@@ -98,7 +93,7 @@ object MetadataSanitizer {
     ): SanitizedFileOutput {
         val cleanFile = File(workDir, "$randomName.clean")
         return try {
-            // 1. Scrub EXIF tags via ExifInterface first
+
             try {
                 val exif = ExifInterface(rawTemp.absolutePath)
                 EXIF_TAGS_TO_SCRUB.forEach { tag ->
@@ -106,10 +101,9 @@ object MetadataSanitizer {
                 }
                 exif.saveAttributes()
             } catch (_: Exception) {
-                // Non-EXIF image format (e.g. PNG/BMP) falls through to bitmap re-encode
+
             }
 
-            // 2. Re-encode pixels into a clean container with zero EXIF/XMP/IPTC/GPS chunks
             val bitmap = BitmapFactory.decodeFile(rawTemp.absolutePath)
             if (bitmap != null) {
                 val format = when {
@@ -126,7 +120,7 @@ object MetadataSanitizer {
                 overwriteAndDelete(rawTemp)
                 SanitizedFileOutput(cleanFile, "EXIF_GPS_REENCODED")
             } else {
-                // Fallback: ExifInterface-scrubbed raw file
+
                 SanitizedFileOutput(rawTemp, "EXIF_SCRUBBED")
             }
         } catch (_: Exception) {
@@ -153,10 +147,6 @@ object MetadataSanitizer {
         }
     }
 
-    /**
-     * In-place length-preserving scrubbing of PDF Info dictionary literal values
-     * (e.g., `/Author (Jane Doe)` -> `/Author (        )`) so xref byte offsets remain valid.
-     */
     internal fun scrubPdfInfoStrings(source: ByteArray): ByteArray {
         val copy = source.copyOf()
         val latin = String(copy, Charsets.ISO_8859_1)
@@ -213,10 +203,6 @@ object MetadataSanitizer {
         }
     }
 
-    /**
-     * Length-preserving scrub of ISO-BMFF (MP4/MOV) top-level `udta`/`meta` payload bytes
-     * while preserving box sizes and valid media sample offsets (`mdat`/`stco`).
-     */
     internal fun scrubIsoBmffUserDataBoxes(source: ByteArray): ByteArray {
         val copy = source.copyOf()
         var offset = 0
@@ -228,7 +214,7 @@ object MetadataSanitizer {
             if (boxSize < 8 || offset + boxSize > copy.size) break
             val type = String(copy, offset + 4, 4, Charsets.US_ASCII)
             if (type == "udta" || type == "meta") {
-                // Convert box type to 'free' and zero payload to strip GPS/camera/author tags safely
+
                 copy[offset + 4] = 'f'.code.toByte()
                 copy[offset + 5] = 'r'.code.toByte()
                 copy[offset + 6] = 'e'.code.toByte()

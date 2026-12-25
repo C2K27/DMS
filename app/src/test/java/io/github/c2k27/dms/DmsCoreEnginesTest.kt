@@ -104,7 +104,6 @@ class DmsCoreEnginesTest {
             assertTrue(tempFile.exists() && tempFile.length() > plaintext.size)
             assertFalse(tempFile.readBytes().contentEquals(plaintext))
 
-            // Decrypt and confirm byte-for-byte identity
             val out = ByteArrayOutputStream()
             crypto.decryptVaultFile(
                 sourceFile = tempFile,
@@ -115,14 +114,12 @@ class DmsCoreEnginesTest {
             )
             assertArrayEquals(plaintext, out.toByteArray())
 
-            // Encrypt & decrypt vault metadata
             val metaBlob = crypto.encryptVaultMetadata("""{"label":"passport.pdf","mimeType":"application/pdf"}""")
             assertEquals(
                 """{"label":"passport.pdf","mimeType":"application/pdf"}""",
                 crypto.decryptVaultMetadata(metaBlob.ciphertextBase64, metaBlob.ivBase64)
             )
 
-            // Cryptographic erasure destroys master key -> file & metadata become permanently undecryptable
             assertTrue(crypto.destroyMasterKey())
             assertFalse(crypto.hasMasterKey())
             assertNull(crypto.decryptVaultMetadata(metaBlob.ciphertextBase64, metaBlob.ivBase64))
@@ -137,7 +134,7 @@ class DmsCoreEnginesTest {
                 )
                 fail("Expected decryption to fail permanently after master key destruction")
             } catch (_: IllegalStateException) {
-                // Expected
+
             }
         } finally {
             tempFile.delete()
@@ -152,7 +149,6 @@ class DmsCoreEnginesTest {
             val plaintext = "Authenticated AES-256-GCM test data".toByteArray(Charsets.UTF_8)
             val encrypted = crypto.encryptFileToVault(ByteArrayInputStream(plaintext), tempFile)
 
-            // Flip 1 bit in ciphertext
             val tampered = tempFile.readBytes()
             tampered[0] = (tampered[0].toInt() xor 0x01).toByte()
             tempFile.writeBytes(tampered)
@@ -167,7 +163,7 @@ class DmsCoreEnginesTest {
                 )
                 fail("Expected AES-GCM authentication failure on tampered ciphertext")
             } catch (_: Exception) {
-                // Expected AEADBadTagException / IOException
+
             }
         } finally {
             tempFile.delete()
@@ -217,7 +213,6 @@ class DmsCoreEnginesTest {
             val enc = crypto.encryptFileToVault(ByteArrayInputStream(plaintext), tempFile, itemId = itemId)
             assertEquals(VaultCryptoEngine.FORMAT_V2_AAD, enc.cryptoFormatVersion)
 
-            // Valid decrypt with matching itemId succeeds
             val out = ByteArrayOutputStream()
             crypto.decryptVaultFile(
                 sourceFile = tempFile,
@@ -230,7 +225,6 @@ class DmsCoreEnginesTest {
             )
             assertArrayEquals(plaintext, out.toByteArray())
 
-            // Swapping itemId on wrapped DEK or file body must fail AEAD authentication
             try {
                 crypto.decryptVaultFile(
                     sourceFile = tempFile,
@@ -243,10 +237,9 @@ class DmsCoreEnginesTest {
                 )
                 fail("Expected AAD mismatch failure when swapping item ID")
             } catch (_: Exception) {
-                // Expected AEADBadTagException
+
             }
 
-            // Metadata AAD rejects swapped item ID and downgrade to v1 no-AAD
             val meta = crypto.encryptVaultMetadata("""{"label":"secret.txt","folder":"IDs"}""", itemId = itemId)
             assertEquals(
                 """{"label":"secret.txt","folder":"IDs"}""",
@@ -273,13 +266,11 @@ class DmsCoreEnginesTest {
             val v1Plain = "Legacy v1 payload before rotation".toByteArray(Charsets.UTF_8)
             val v2Plain = "Modern v2 AAD payload before rotation".toByteArray(Charsets.UTF_8)
 
-            // Encrypt v1 legacy item (no AAD) and v2 AAD item under epoch 1
             val v1Enc = crypto.encryptFileToVault(ByteArrayInputStream(v1Plain), v1File, itemId = null)
             val v1Meta = crypto.encryptVaultMetadata("""{"label":"legacy.txt"}""", itemId = null)
             val v2Enc = crypto.encryptFileToVault(ByteArrayInputStream(v2Plain), v2File, itemId = "id-v2")
             val v2Meta = crypto.encryptVaultMetadata("""{"label":"modern.txt","folder":"Work"}""", itemId = "id-v2")
 
-            // Rotate epoch 1 -> epoch 2
             crypto.prepareMasterKeyForEpoch(2)
             val v1RotKey = crypto.rewrapDekBetweenEpochs(
                 v1Enc.wrappedKeyBase64, v1Enc.keyIvBase64, "id-v1", VaultCryptoEngine.FORMAT_V1_LEGACY, 1, 2
@@ -297,12 +288,10 @@ class DmsCoreEnginesTest {
             assertEquals(VaultCryptoEngine.FORMAT_V3_ROTATED_V1_BODY, v1RotKey.nextCryptoFormatVersion)
             assertEquals(VaultCryptoEngine.FORMAT_V2_AAD, v2RotKey.nextCryptoFormatVersion)
 
-            // Activate epoch 2 and destroy epoch 1
             crypto.setActiveMasterKeyEpoch(2)
             assertTrue(crypto.destroyMasterKeyForEpoch(1))
             assertNull(keyProvider.getVaultMasterKeyForEpochOrNull(1))
 
-            // Both items decrypt cleanly under epoch 2 without rewriting disk blobs
             val outV1 = ByteArrayOutputStream()
             crypto.decryptVaultFile(
                 v1File, v1RotKey.wrappedKeyBase64, v1RotKey.keyIvBase64, v1Enc.fileIvBase64,
@@ -325,7 +314,6 @@ class DmsCoreEnginesTest {
                 crypto.decryptVaultMetadata(v2RotMeta.ciphertextBase64, v2RotMeta.ivBase64, "id-v2", v2RotKey.nextCryptoFormatVersion)
             )
 
-            // Old wrapped keys from epoch 1 can no longer be unwrapped under epoch 2
             try {
                 crypto.decryptVaultFile(
                     v2File, v2Enc.wrappedKeyBase64, v2Enc.keyIvBase64, v2Enc.fileIvBase64,
@@ -333,7 +321,7 @@ class DmsCoreEnginesTest {
                 )
                 fail("Expected old epoch 1 wrapped key to fail under epoch 2 master key")
             } catch (_: Exception) {
-                // Expected
+
             }
         } finally {
             v1File.delete()
@@ -436,7 +424,7 @@ class DmsCoreEnginesTest {
 
     @Test
     fun metadataSanitizerScrubsMp4UdtaBoxToFreeAndZeroesPayload() {
-        // Construct minimal 16-byte ISO-BMFF 'udta' box containing "GPS_LOC!"
+
         val box = ByteArray(16)
         box[3] = 16
         "udta".toByteArray(Charsets.US_ASCII).copyInto(box, 4)
@@ -538,17 +526,14 @@ class DmsCoreEnginesTest {
     fun keystrokeBurstDetectorIgnoresHumanTypingAndCatchesRubberDuckyInjection() {
         val detector = io.github.c2k27.dms.core.monitor.KeystrokeBurstDetector()
 
-        // Software IME / virtual keyboard (deviceId <= 0) must never trigger
         for (i in 0 until 20) {
             assertFalse(detector.recordHardwareKeyDown(timestampMillis = 1000L + i * 5L, deviceId = -1))
         }
 
-        // Fast human typing (~100ms per key = ~120 WPM) must never trigger
         for (i in 0 until 15) {
             assertFalse(detector.recordHardwareKeyDown(timestampMillis = 5000L + i * 100L, deviceId = 7))
         }
 
-        // Automated Rubber Ducky burst (10 keys at 10ms intervals = 100 keys/sec) must trigger
         var triggered = false
         for (i in 0 until 10) {
             if (detector.recordHardwareKeyDown(timestampMillis = 20_000L + i * 10L, deviceId = 9)) {
@@ -587,23 +572,19 @@ class DmsCoreEnginesTest {
     fun stealthMultiTapDetectorTriggersOnSevenRapidTapsAndRejectsSlowInput() {
         val detector = StealthMultiTapDetector(requiredTaps = 7, windowMillis = 2_500L, cooldownMillis = 3_000L)
 
-        // Slow taps (1 second apart) never accumulate 7 inside 2.5s
         for (i in 0 until 10) {
             assertFalse(detector.recordTap(1_000L + i * 1_000L))
         }
 
-        // 6 rapid taps do not trigger yet
         val start = 20_000L
         for (i in 0 until 6) {
             assertFalse(detector.recordTap(start + i * 200L))
         }
         assertEquals(6, detector.currentTapCount(start + 1_100L))
 
-        // 7th rapid tap triggers
         assertTrue(detector.recordTap(start + 1_200L))
         assertEquals(0, detector.currentTapCount(start + 1_250L))
 
-        // Cooldown suppresses immediate re-trigger
         for (i in 0 until 8) {
             assertFalse(detector.recordTap(start + 1_300L + i * 100L))
         }
@@ -613,13 +594,11 @@ class DmsCoreEnginesTest {
     fun duressShakeDetectorRejectsDropsCarBumpsAndTriggersOnlyOnAlternatingRhythmicShake() {
         val detector = DuressShakeDetector()
 
-        // 1. Resting 1g gravity and light walking (~1.5g net) must never trigger
         for (i in 0 until 20) {
             assertFalse(detector.recordAcceleration(0f, 9.81f, 0f, 1_000L + i * 50L))
             assertFalse(detector.recordAcceleration(0f, 24.0f, 0f, 3_000L + i * 200L))
         }
 
-        // 2. Repeated vertical car bumps in the same direction (+Z) must be rejected
         val tBump = 10_000L
         assertEquals(
             ShakeSampleOutcome.PeakRecorded(1, 4),
@@ -635,11 +614,10 @@ class DmsCoreEnginesTest {
         )
         assertEquals(1, detector.currentPeakCount(tBump + 420L))
 
-        // 3. Free-fall drop followed by floor impact and bounces must be suppressed
         val tDrop = 20_000L
         assertEquals(
             ShakeSampleOutcome.DropSuppressed,
-            detector.recordAccelerationDetailed(0.5f, 0.4f, 0.2f, tDrop) // < 3.5 m/s^2 free fall
+            detector.recordAccelerationDetailed(0.5f, 0.4f, 0.2f, tDrop)
         )
         assertTrue(detector.isDropSuppressed(tDrop + 200L))
         assertEquals(
@@ -652,7 +630,6 @@ class DmsCoreEnginesTest {
         )
         assertEquals(0, detector.currentPeakCount(tDrop + 400L))
 
-        // 4. Hard concrete impact (> 12g) without free-fall also triggers drop suppression
         val tImpact = 30_000L
         assertEquals(
             ShakeSampleOutcome.DropSuppressed,
@@ -660,19 +637,17 @@ class DmsCoreEnginesTest {
         )
         assertTrue(detector.isDropSuppressed(tImpact + 300L))
 
-        // 5. Slow separate bumps (> 450ms apart) break chain and never trigger
         val tSlow = 40_000L
         assertFalse(detector.recordAcceleration(44f, 0f, 0f, tSlow))
         assertFalse(detector.recordAcceleration(-44f, 0f, 0f, tSlow + 600L))
         assertEquals(1, detector.currentPeakCount(tSlow + 620L))
 
-        // 6. True 4-peak alternating back-and-forth wrist shake within cadence triggers cleanly
         val tShake = 50_000L
         assertEquals(
             ShakeSampleOutcome.PeakRecorded(1, 4),
             detector.recordAccelerationDetailed(44f, 0f, 0f, tShake)
         )
-        // Ringing < 120ms is ignored
+
         assertEquals(
             ShakeSampleOutcome.Ignored,
             detector.recordAccelerationDetailed(-44f, 0f, 0f, tShake + 60L)
@@ -690,7 +665,6 @@ class DmsCoreEnginesTest {
             detector.recordAccelerationDetailed(-46f, 0f, 0f, tShake + 600L)
         )
 
-        // 7. Cooldown prevents immediate second fire
         assertFalse(detector.recordAcceleration(45f, 0f, 0f, tShake + 850L))
         assertFalse(detector.recordAcceleration(-45f, 0f, 0f, tShake + 1_050L))
         assertFalse(detector.recordAcceleration(45f, 0f, 0f, tShake + 1_250L))
@@ -732,7 +706,6 @@ class DmsCoreEnginesTest {
         assertTrue(crypto.destroyAuditKey())
         crypto.ensureAuditKey()
 
-        // New audit key cannot decrypt old audit ciphertext
         assertEquals(
             "[ENCRYPTED RECORD UNAVAILABLE]",
             crypto.decryptAuditDetail(blob.ciphertextBase64, blob.ivBase64),

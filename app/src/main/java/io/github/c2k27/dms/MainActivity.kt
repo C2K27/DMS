@@ -159,7 +159,7 @@ class MainActivity : FragmentActivity() {
     private val shakeSensorListener = object : SensorEventListener {
         override fun onSensorChanged(event: SensorEvent) {
             val ui = dmsViewModel.uiState.value
-            // Hardened lock-screen guard: ignore shakes when disabled, in Dry-Run, or while Vault is unlocked.
+
             if (!ui.policy.duressShakeGestureEnabled ||
                 ui.isDuressGestureDryRunActive ||
                 ui.sessionActive
@@ -434,7 +434,6 @@ private fun DmsRootApp(
         }
     }
 
-    // Navigate directly to Vault on Share-to-DMS
     LaunchedEffect(openVaultRequested) {
         if (openVaultRequested) {
             navigateToTab(DmsRoutes.VAULT)
@@ -442,7 +441,6 @@ private fun DmsRootApp(
         }
     }
 
-    // Silently land on clean empty Vault after stealth duress wipe (zero snackbar)
     LaunchedEffect(state.stealthOpenVaultNonce) {
         if (state.stealthOpenVaultNonce > 0L) {
             snackbarHostState.currentSnackbarData?.dismiss()
@@ -827,7 +825,6 @@ private fun DmsRootApp(
             }
         }
 
-        // OLED App-Switcher / Focus-Loss Privacy Curtain
         if (state.policy.hideInAppSwitcherEnabled && (isLifecyclePaused || !isWindowFocused)) {
             Box(
                 modifier = Modifier

@@ -5,8 +5,6 @@ plugins {
   alias(libs.plugins.secrets)
 }
 
-// Compile-time distribution channel switch: pass -PdmsDistribution=play for Google Play builds.
-// Defaults to "fdroid".
 val dmsDistribution = (project.findProperty("dmsDistribution") as? String ?: "fdroid").lowercase()
 
 android {
@@ -73,14 +71,11 @@ android {
   }
 }
 
-// Configure the Secrets Gradle Plugin to use .env and .env.example files
-// to match the convention used in Web projects.
 secrets {
   propertiesFileName = ".env"
   defaultPropertiesFileName = ".env.example"
 }
 
-// Strictly open-source, offline dependencies with zero proprietary SDKs.
 dependencies {
   implementation(platform(libs.androidx.compose.bom))
   implementation(libs.androidx.activity.compose)

@@ -137,7 +137,7 @@ fun ProtectionScreen(
     var showEraseConfirmDialog by remember { mutableStateOf(false) }
     var erasePhraseInput by remember { mutableStateOf("") }
     var showArmAutoEraseDialog by remember { mutableStateOf(false) }
-    var customTimerTarget by remember { mutableStateOf<String?>(null) } // "lock", "erase", "airplane"
+    var customTimerTarget by remember { mutableStateOf<String?>(null) }
     var customMinutesInput by remember { mutableStateOf("60") }
 
     val status = state.policy.effectiveProtectionStatus
@@ -161,7 +161,7 @@ fun ProtectionScreen(
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 20.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
-        // 1. Status Hero + Quick Check-In
+
         item(key = "protection_hero") {
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Row(
@@ -300,7 +300,6 @@ fun ProtectionScreen(
             }
         }
 
-        // 2. Emergency Lockdown Control
         item(key = "protection_panic") {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
@@ -475,7 +474,6 @@ fun ProtectionScreen(
             }
         }
 
-        // 3. Dead Man's Switch Timers (Compact 5-Chip Layout)
         item(key = "protection_timers") {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
@@ -566,7 +564,6 @@ fun ProtectionScreen(
             }
         }
 
-        // 4. Automatic Device Guards (Plain-English Consolidation of Monitoring)
         item(key = "protection_guards") {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
@@ -671,7 +668,6 @@ fun ProtectionScreen(
             }
         }
 
-        // 4B. Opt-In USB-Connect Wipe Rule
         item(key = "protection_usb_connect_wipe") {
             UsbConnectWipeSection(
                 state = state,
@@ -685,7 +681,6 @@ fun ProtectionScreen(
             )
         }
 
-        // 5. Offline Backup & Health Check Shortcut
         item(key = "protection_backup_shortcut") {
             val health = state.policy.backupHealthStatus
             val healthTone = when (health) {
@@ -739,7 +734,6 @@ fun ProtectionScreen(
         }
     }
 
-    // Confirm Erase All Vault Files Dialog
     if (showEraseConfirmDialog) {
         AlertDialog(
             onDismissRequest = { showEraseConfirmDialog = false },
@@ -803,7 +797,6 @@ fun ProtectionScreen(
         )
     }
 
-    // Confirm Enabling Auto-Erase Timer
     if (showArmAutoEraseDialog) {
         AlertDialog(
             onDismissRequest = { showArmAutoEraseDialog = false },
@@ -852,7 +845,6 @@ fun ProtectionScreen(
         )
     }
 
-    // Custom Duration Dialog
     customTimerTarget?.let { target ->
         val title = when (target) {
             "lock" -> "Custom Auto-Lock Time"

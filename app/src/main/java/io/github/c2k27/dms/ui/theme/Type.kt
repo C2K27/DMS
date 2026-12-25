@@ -8,8 +8,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import io.github.c2k27.dms.R
 
-// Single base font entry per bundled static TTF allows Android's Skia engine to synthesize
-// crisp Medium, SemiBold, and Bold weights instead of flattening all weights to Regular.
 val SpaceGroteskFontFamily = FontFamily(
     Font(R.font.space_grotesk, FontWeight.Normal)
 )

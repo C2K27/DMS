@@ -121,11 +121,6 @@ class KeyStoreManager : VaultKeyProvider {
         }
     }
 
-    /**
-     * Cryptographic erasure primitive: destroys the active AndroidKeyStore master key and
-     * sweeps any residual epoch-versioned master keys so all wrapped per-file DEKs become
-     * permanently unrecoverable.
-     */
     @Synchronized
     override fun destroyVaultMasterKey(): Boolean {
         return try {
@@ -195,9 +190,9 @@ class KeyStoreManager : VaultKeyProvider {
             try {
                 return buildAndGenerate(alias, strongBox = true)
             } catch (_: StrongBoxUnavailableException) {
-                // Fall back to TEE / standard AndroidKeyStore hardware backing
+
             } catch (_: Exception) {
-                // Some OEMs throw ProviderException when StrongBox is unavailable
+
             }
         }
         return buildAndGenerate(alias, strongBox = false)

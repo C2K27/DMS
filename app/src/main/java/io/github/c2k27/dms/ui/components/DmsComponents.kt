@@ -76,10 +76,6 @@ enum class BadgeTone {
     EMERALD, AMBER, CRIMSON, NEUTRAL
 }
 
-/**
- * Quiet tonal hardware panel with subtle surface lift, whisper-thin hairline stroke,
- * generous internal breathing room, and zero drop shadows or neon borders.
- */
 @Composable
 fun DmsCard(
     modifier: Modifier = Modifier,
@@ -103,9 +99,6 @@ fun DmsCard(
     )
 }
 
-/**
- * Custom recessed input field color palette shared across DMS forms and dialogs.
- */
 @Composable
 fun dmsTextFieldColors(
     focusedBorderColor: Color = DmsActionPrimaryBg
@@ -124,9 +117,6 @@ fun dmsTextFieldColors(
     cursorColor = focusedBorderColor
 )
 
-/**
- * High-craft monochrome primary action button tailored for dark obsidian surfaces.
- */
 @Composable
 fun DmsPrimaryButton(
     text: String,
@@ -166,9 +156,6 @@ fun DmsPrimaryButton(
     }
 }
 
-/**
- * Quiet secondary hairline button sitting on a dark anodized elevated surface.
- */
 @Composable
 fun DmsSecondaryButton(
     text: String,
@@ -210,9 +197,6 @@ fun DmsSecondaryButton(
     }
 }
 
-/**
- * Restrained destructive button using desaturated crimson surface and hairline stroke.
- */
 @Composable
 fun DmsDestructiveButton(
     text: String,
@@ -283,9 +267,6 @@ fun DmsDestructiveButton(
     }
 }
 
-/**
- * Pill status indicator with a crisp solid dot and calm tabular mono text.
- */
 @Composable
 fun StatusBadge(
     text: String,
@@ -326,9 +307,6 @@ fun StatusBadge(
     }
 }
 
-/**
- * Editorial section heading with deliberate vertical rhythm and quiet mono metadata.
- */
 @Composable
 fun SectionHeader(
     title: String,
@@ -443,9 +421,6 @@ fun DmsKeyValueRow(
     }
 }
 
-/**
- * Left-accented editorial hardware notice strip replacing heavy full-border alert boxes.
- */
 @Composable
 fun DmsNoticeBanner(
     icon: ImageVector,

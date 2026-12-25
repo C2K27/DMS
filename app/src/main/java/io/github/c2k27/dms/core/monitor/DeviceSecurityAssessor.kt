@@ -24,11 +24,6 @@ data class SecurityCheckItem(
     val badge: AssessmentBadge
 )
 
-/**
- * Periodically assesses local Android security posture offline, explicitly distinguishing
- * directly verifiable OS signals (`VERIFIED` / `WARNING`) from properties restricted by
- * Android sandbox / Play policy (`RESTRICTED BY OS`).
- */
 class DeviceSecurityAssessor(
     private val context: Context,
     private val cryptoEngine: VaultCryptoEngine,
@@ -38,7 +33,6 @@ class DeviceSecurityAssessor(
     fun runAssessment(): List<SecurityCheckItem> {
         val items = mutableListOf<SecurityCheckItem>()
 
-        // 1. Screen Lock Status
         val keyguard = context.getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
         val secureLock = keyguard.isDeviceSecure
         items.add(
@@ -55,7 +49,6 @@ class DeviceSecurityAssessor(
             )
         )
 
-        // 2. Device Storage Encryption
         val dpm = context.getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
         @Suppress("DEPRECATION")
         val encStatus = try {
@@ -76,7 +69,6 @@ class DeviceSecurityAssessor(
             )
         )
 
-        // 3. Security Patch Level
         val patch = Build.VERSION.SECURITY_PATCH
         items.add(
             SecurityCheckItem(
@@ -88,7 +80,6 @@ class DeviceSecurityAssessor(
             )
         )
 
-        // 4. USB Debugging (ADB)
         val adbEnabled = MonitoringCoordinator.isAdbEnabled(context)
         items.add(
             SecurityCheckItem(
@@ -104,7 +95,6 @@ class DeviceSecurityAssessor(
             )
         )
 
-        // 5. Bootloader / Verified Boot State (ro.boot.verifiedbootstate)
         val bootState = readSystemProperty("ro.boot.verifiedbootstate")
         val (bootVal, bootBadge, bootDetail) = when (bootState.lowercase()) {
             "green" -> Triple(
@@ -143,7 +133,6 @@ class DeviceSecurityAssessor(
             )
         )
 
-        // 6. Hardware KeyStore Backing
         val backing = cryptoEngine.getKeyBackingType()
         items.add(
             SecurityCheckItem(
@@ -158,7 +147,6 @@ class DeviceSecurityAssessor(
             )
         )
 
-        // 7. Unknown-Sources App Installation Permission
         val canInstallUnknown = try {
             context.packageManager.canRequestPackageInstalls()
         } catch (_: Exception) {
@@ -174,7 +162,6 @@ class DeviceSecurityAssessor(
             )
         )
 
-        // 8. Battery Optimization Exemption
         val pm = context.getSystemService(Context.POWER_SERVICE) as PowerManager
         val ignoringDoze = try {
             pm.isIgnoringBatteryOptimizations(context.packageName)
@@ -195,7 +182,6 @@ class DeviceSecurityAssessor(
             )
         )
 
-        // 9. Suspicious Third-Party App Permissions (Explicitly RESTRICTED BY OS)
         items.add(
             SecurityCheckItem(
                 id = "third_party_permissions",
@@ -206,7 +192,6 @@ class DeviceSecurityAssessor(
             )
         )
 
-        // 10. System Security Settings Tamper Hooks (Explicitly RESTRICTED BY OS)
         val devSettings = try {
             Settings.Global.getInt(context.contentResolver, Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 0) != 0
         } catch (_: Exception) {
@@ -222,7 +207,6 @@ class DeviceSecurityAssessor(
             )
         )
 
-        // 11. Device Admin / Device Owner Provisioning
         val isOwner = protectionEngine.isDeviceOwner()
         val isAdmin = protectionEngine.isDeviceAdminActive()
         items.add(

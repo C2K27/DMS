@@ -39,15 +39,6 @@ data class ProtectionExecutionReport(
     val screenLockedViaAdmin: Boolean = false
 )
 
-/**
- * Protection Engine (core.protection):
- * - Level 1 (Automatic / Standard Android): Lock vault, zero session RAM keys, clear temp files,
- *   clear clipboard, hide previews/notifications, require fresh auth, optional lockNow().
- * - Level 2A (Vault Cryptographic Erasure): Destroy AndroidKeyStore master key + overwrite &
- *   delete vault files + clear metadata.
- * - Level 2B (Full-Device Factory Reset): Strictly separated; DevicePolicyManager.wipeData()
- *   ONLY when Device Admin/Owner is explicitly provisioned and confirmed.
- */
 class ProtectionEngine(
     private val context: Context,
     private val cryptoEngine: VaultCryptoEngine,
@@ -118,9 +109,6 @@ class ProtectionEngine(
         }
     }
 
-    /**
-     * Level 1: Reversible Automatic / Panic Protection (Standard Android)
-     */
     suspend fun executeLevel1Protection(
         actions: Set<PolicyAction>,
         reason: String,
@@ -187,19 +175,12 @@ class ProtectionEngine(
         return ProtectionExecutionReport(executed, screenLocked)
     }
 
-    /**
-     * Level 2A: Irreversible Cryptographic Vault Erasure (Standard Android).
-     * Destroys AndroidKeyStore master key so all per-file wrapped keys become permanently
-     * unrecoverable, overwrites and deletes encrypted vault blobs on disk, and clears metadata.
-     */
     suspend fun executeVaultCryptographicErasure(reason: String): ProtectionExecutionReport {
         val executed = mutableListOf<String>()
 
-        // 1. Destroy AndroidKeyStore master key immediately
         cryptoEngine.destroyMasterKey()
         executed.add("MASTER_KEY_DESTROYED")
 
-        // 2. Overwrite and remove all encrypted vault files on local app storage
         val vaultDir = File(context.filesDir, "dms_vault")
         if (vaultDir.exists()) {
             val random = SecureRandom()
@@ -210,17 +191,14 @@ class ProtectionEngine(
         }
         executed.add("CIPHERTEXT_PURGED")
 
-        // 3. Remove Room vault file metadata & wrapped key blobs
         vaultFileDao.deleteAll()
         executed.add("METADATA_WIPED")
 
-        // 4. Clear temporary cache, clipboard, notifications, and reset lock state
         clearTemporaryDecryptedFiles()
         clearClipboardSafely()
         cancelSensitiveNotifications()
         executed.add("TEMP_AND_CLIPBOARD_PURGED")
 
-        // 5. Re-provision a fresh empty master key on the next epoch for future vault use
         val previousEpoch = preferences.getPolicySnapshot().masterKeyEpoch
         val nextEpoch = (previousEpoch + 1).coerceAtLeast(1)
         cryptoEngine.setActiveMasterKeyEpoch(nextEpoch)
@@ -247,27 +225,16 @@ class ProtectionEngine(
         return ProtectionExecutionReport(executed)
     }
 
-    /**
-     * Stealth Duress Cryptographic Erasure & Dead Man's Switch State Reset:
-     * - Destroys ALL AndroidKeyStore master keys across epochs and the audit log key.
-     * - Overwrites and deletes every encrypted local vault blob and clears Room vault + audit tables.
-     * - Clears temporary caches, clipboard, notifications, pending direct-boot markers, and risk window.
-     * - Resets Dead Man's Switch timers, backup metadata, and attention/risk state to clean baseline
-     *   while preserving the user's primary PIN and app preferences.
-     * - Starts a clean, unremarkable empty vault session with zero audit trace or red warning banners.
-     */
     suspend fun executeStealthDuressWipeAndReset(
         riskEngine: RiskAssessmentEngine? = null,
         openCleanEmptySession: Boolean = true
     ): ProtectionExecutionReport {
         val executed = mutableListOf<String>()
 
-        // 1. Destroy all epoch-versioned AndroidKeyStore master keys, audit key, and volatile RAM session keys
         cryptoEngine.destroyMasterKey()
         cryptoEngine.destroyAuditKey()
         executed.add("ALL_KEYS_DESTROYED")
 
-        // 2. Overwrite and remove all encrypted vault ciphertext blobs on private storage
         val vaultDir = File(context.filesDir, "dms_vault")
         if (vaultDir.exists()) {
             val random = SecureRandom()
@@ -278,12 +245,10 @@ class ProtectionEngine(
         }
         executed.add("CIPHERTEXT_PURGED")
 
-        // 3. Wipe Room vault records and encrypted audit trail completely (no wipe record logged)
         vaultFileDao.deleteAll()
         auditEngine.clearAllRecords()
         executed.add("VAULT_AND_AUDIT_WIPED")
 
-        // 4. Scrub temp files, clipboard, notifications, direct-boot queue, and risk signal window
         clearTemporaryDecryptedFiles()
         clearClipboardSafely()
         cancelSensitiveNotifications()
@@ -296,7 +261,6 @@ class ProtectionEngine(
         }
         executed.add("DMS_RUNTIME_CLEARED")
 
-        // 5. Re-provision a fresh clean epoch-1 master key and audit key
         cryptoEngine.setActiveMasterKeyEpoch(1)
         cryptoEngine.ensureMasterKey()
         cryptoEngine.ensureAuditKey()
@@ -305,7 +269,6 @@ class ProtectionEngine(
             cryptoEngine.startAuthenticatedSession()
         }
 
-        // 6. Reset Dead Man's Switch state cleanly while preserving primary PIN & privacy preferences
         val now = System.currentTimeMillis()
         preferences.updatePolicy { cfg ->
             cfg.copy(
@@ -338,13 +301,6 @@ class ProtectionEngine(
         return ProtectionExecutionReport(executed)
     }
 
-    /**
-     * Executes the opt-in USB-Connect Wipe rule according to the selected Wipe Target:
-     * - APP_VAULT_ONLY: runs zero-trace cryptographic vault, key, and audit wipe.
-     * - FULL_DEVICE_RESET: attempts Android DevicePolicyManager.wipeData(0). If Device Admin
-     *   is inactive or blocked by OEM/MDM policy (SecurityException / runtime failure), falls back
-     *   immediately to zero-trace App Vault wipe so local secrets are never left exposed.
-     */
     suspend fun executeUsbConnectWipe(
         target: UsbWipeTarget,
         reason: String,
@@ -369,9 +325,9 @@ class ProtectionEngine(
                         detail = "DevicePolicyManager factory reset dispatched ($reason)"
                     )
                 } catch (_: SecurityException) {
-                    // OEM / Android policy blocked wipeData(): fall back immediately to zero-trace App Vault wipe
+
                 } catch (_: Exception) {
-                    // Unexpected DPM failure: fall back immediately to zero-trace App Vault wipe
+
                 }
             }
 
@@ -395,10 +351,6 @@ class ProtectionEngine(
         )
     }
 
-    /**
-     * Level 2B: Full-Device Factory Reset (Strictly separated; requires Device Owner or active
-     * Device Admin privileges and explicit user confirmation).
-     */
     suspend fun executeAuthorizedDeviceWipe(explicitConfirmationToken: String): DeviceWipeResult {
         if (explicitConfirmationToken != "CONFIRM_FACTORY_RESET") {
             return DeviceWipeResult.NotAuthorized("Explicit confirmation token missing.")
@@ -444,7 +396,7 @@ class ProtectionEngine(
                 clipboard.setPrimaryClip(ClipData.newPlainText("", ""))
             }
         } catch (_: Exception) {
-            // Best-effort clipboard scrub
+
         }
     }
 

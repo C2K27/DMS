@@ -249,7 +249,7 @@ fun VaultScreen(
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 20.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
-        // Pending Share-to-DMS Queue
+
         if (state.pendingSharedItems.isNotEmpty()) {
             item(key = "vault_pending_shares") {
                 DmsCard(activeFocus = true) {
@@ -319,7 +319,6 @@ fun VaultScreen(
             }
         }
 
-        // Short 3-Step Quick Setup Guide
         if (showQuickSetup) {
             item(key = "vault_quick_setup") {
                 QuickSetupGuideCard(
@@ -334,7 +333,6 @@ fun VaultScreen(
             }
         }
 
-        // Clean Vault Header & Everyday Action Bar
         item(key = "vault_header_controls") {
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Row(
@@ -435,7 +433,6 @@ fun VaultScreen(
             }
         }
 
-        // Search & Filter Bar (only when items exist)
         if (state.vaultItems.isNotEmpty()) {
             item(key = "vault_search_filter") {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -531,7 +528,6 @@ fun VaultScreen(
             }
         }
 
-        // File List or Friendly Empty State
         item(key = "vault_list_section") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (state.vaultItems.isNotEmpty()) {
@@ -626,7 +622,6 @@ fun VaultScreen(
         }
     }
 
-    // Single-file Delete Dialog
     itemToErase?.let { target ->
         AlertDialog(
             onDismissRequest = { itemToErase = null },
@@ -670,7 +665,6 @@ fun VaultScreen(
         )
     }
 
-    // Full-vault Erase Dialog
     if (showEraseAllDialog) {
         AlertDialog(
             onDismissRequest = { showEraseAllDialog = false },
@@ -724,7 +718,6 @@ fun VaultScreen(
         )
     }
 
-    // Rename, Folder & Tags Dialog
     itemToEdit?.let { target ->
         EditVaultItemMetadataDialog(
             item = target,
@@ -887,8 +880,7 @@ private fun VaultAuthGate(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                // Stealth lock emblem: serves as 1-tap second gate after a locked-screen shake,
-                // or 7-tap stealth wipe target (48dp accessible touch area, zero ripple or counter).
+
                 Box(
                     modifier = Modifier
                         .size(48.dp)
