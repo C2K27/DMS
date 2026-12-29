@@ -113,6 +113,13 @@ private val AIRPLANE_PRESETS: List<Pair<String, Long>> = listOf(
     "6h" to 360L
 )
 
+private val PRE_ERASE_WARNING_PRESETS: List<Pair<String, Long>> = listOf(
+    "1h" to 60L,
+    "6h" to 360L,
+    "24h" to 1_440L,
+    "48h" to 2_880L
+)
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ProtectionScreen(
@@ -254,6 +261,16 @@ fun ProtectionScreen(
                         title = "ATTENTION",
                         body = state.policy.lastAttentionReason,
                         tone = BadgeTone.CRIMSON
+                    )
+                }
+
+                if (state.isPreEraseWarningActive) {
+                    DmsNoticeBanner(
+                        icon = Icons.Filled.Warning,
+                        title = "AUTO-ERASE IN ${DmsFormatters.formatCountdown(state.inactivityEraseRemainingMs)}",
+                        body = "Tap Check In below or unlock your vault with your primary PIN or biometrics to reset your Dead Man's Switch countdown.",
+                        tone = BadgeTone.AMBER,
+                        modifier = Modifier.testTag("protection_pre_erase_warning_banner")
                     )
                 }
 
@@ -558,6 +575,54 @@ fun ProtectionScreen(
                                 isCustomSelected = isCustomErase,
                                 tagPrefix = "timer_erase"
                             )
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Text(
+                                text = "Passive check-in: unlocking DMS with your primary PIN or biometrics automatically resets this countdown.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = DmsTextSecondary
+                            )
+                            DmsDivider()
+                            DmsToggleRow(
+                                title = "Pre-Erase Local Warning",
+                                subtitle = "Posts an offline reminder notification before Auto-Erase runs (discreet text when previews are hidden)",
+                                checked = state.policy.preEraseWarningEnabled,
+                                onCheckedChange = { enabled ->
+                                    onUpdatePolicy {
+                                        it.copy(
+                                            preEraseWarningEnabled = enabled,
+                                            preEraseWarningSentForAuthTimestamp = 0L
+                                        )
+                                    }
+                                },
+                                accentColor = DmsAmber,
+                                testTag = "timer_pre_erase_warning_toggle"
+                            )
+                            AnimatedVisibility(visible = state.policy.preEraseWarningEnabled) {
+                                Column {
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Text(
+                                        text = "WARN ME BEFORE AUTO-ERASE",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = DmsTextMuted
+                                    )
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    DmsPresetChipGrid(
+                                        options = PRE_ERASE_WARNING_PRESETS,
+                                        selectedValue = state.policy.preEraseWarningLeadMinutes,
+                                        onSelect = { leadMins ->
+                                            onUpdatePolicy {
+                                                it.copy(
+                                                    preEraseWarningLeadMinutes = leadMins,
+                                                    preEraseWarningSentForAuthTimestamp = 0L
+                                                )
+                                            }
+                                        },
+                                        onCustomClick = null,
+                                        isCustomSelected = false,
+                                        tagPrefix = "timer_pre_erase_lead"
+                                    )
+                                }
+                            }
                         }
                     }
                 }

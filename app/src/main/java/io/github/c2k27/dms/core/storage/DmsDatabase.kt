@@ -8,12 +8,13 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
-    entities = [VaultFileEntity::class, AuditEventEntity::class],
-    version = 2,
+    entities = [VaultFileEntity::class, DecoyFileEntity::class, AuditEventEntity::class],
+    version = 3,
     exportSchema = false
 )
 abstract class DmsDatabase : RoomDatabase() {
     abstract fun vaultFileDao(): VaultFileDao
+    abstract fun decoyFileDao(): DecoyFileDao
     abstract fun auditEventDao(): AuditEventDao
 
     companion object {
@@ -28,6 +29,28 @@ abstract class DmsDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_2_3: Migration = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `decoy_files` (
+                        `id` TEXT NOT NULL,
+                        `opaqueAlias` TEXT NOT NULL,
+                        `diskFileName` TEXT NOT NULL,
+                        `displayLabel` TEXT NOT NULL,
+                        `mimeType` TEXT NOT NULL,
+                        `sizeBytes` INTEGER NOT NULL,
+                        `folder` TEXT NOT NULL,
+                        `tagsCsv` TEXT NOT NULL,
+                        `sha256Hash` TEXT NOT NULL,
+                        `sequenceOrder` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         fun getInstance(context: Context): DmsDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -35,7 +58,7 @@ abstract class DmsDatabase : RoomDatabase() {
                     DmsDatabase::class.java,
                     "dms_local_vault.db"
                 )
-                    .addMigrations(MIGRATION_1_2)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .fallbackToDestructiveMigration(true)
                     .build()
                     .also { INSTANCE = it }

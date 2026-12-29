@@ -60,7 +60,7 @@ enum class DuressActionMode(
         code = "DECOY_EMPTY_VAULT",
         label = "Decoy Vault (Safe & Reversible)",
         shortBadge = "DECOY VAULT",
-        summary = "Opens a clean empty decoy vault. Your real files, keys, timers, and logs stay untouched until you lock and enter your primary PIN."
+        summary = "Opens a separate decoy vault that you can stock with realistic everyday notes or files. Your real files, keys, timers, and logs stay untouched until you unlock with your primary PIN."
     ),
     SILENT_CRYPTOGRAPHIC_ERASE(
         code = "SILENT_CRYPTOGRAPHIC_ERASE",
@@ -186,6 +186,9 @@ data class DmsPolicyConfig(
     val inactivityLockMinutes: Long = 15L,
     val inactivityEraseEnabled: Boolean = false,
     val inactivityEraseMinutes: Long = 43_200L,
+    val preEraseWarningEnabled: Boolean = true,
+    val preEraseWarningLeadMinutes: Long = 1_440L,
+    val preEraseWarningSentForAuthTimestamp: Long = 0L,
 
     val panicTapLockVault: Boolean = true,
     val panicTapClearClipboard: Boolean = true,
@@ -231,6 +234,13 @@ data class DmsPolicyConfig(
             lastAnyBackupTestTimestamp <= 0L -> BackupHealthStatus.UNTESTED
             lastBackupTimestamp > 0L && lastAnyBackupTestTimestamp < lastBackupTimestamp -> BackupHealthStatus.UNTESTED
             else -> BackupHealthStatus.HEALTHY
+        }
+
+    val effectivePreEraseWarningLeadMs: Long
+        get() {
+            val eraseMs = inactivityEraseMinutes.coerceAtLeast(5L) * 60_000L
+            val configuredLeadMs = preEraseWarningLeadMinutes.coerceAtLeast(1L) * 60_000L
+            return minOf(configuredLeadMs, eraseMs / 2L).coerceAtLeast(60_000L)
         }
 
     val effectiveProtectionStatus: ProtectionStatus

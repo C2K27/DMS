@@ -342,7 +342,8 @@ class MonitoringCoordinator(
 
         if (config.inactivityEraseEnabled && config.lastAuthTimestamp > 0L) {
             val eraseMs = config.inactivityEraseMinutes.coerceAtLeast(5L) * 60_000L
-            if ((nowMillis - config.lastAuthTimestamp) >= eraseMs) {
+            val elapsedMs = nowMillis - config.lastAuthTimestamp
+            if (elapsedMs >= eraseMs) {
                 handleLiveSignal(
                     SignalEvent(
                         type = SignalType.INACTIVITY_ERASE_EXPIRED,
@@ -350,6 +351,26 @@ class MonitoringCoordinator(
                         detail = "Inactivity expiration (${config.inactivityEraseMinutes}m) elapsed"
                     )
                 )
+            } else if (config.preEraseWarningEnabled) {
+                val remainingMs = eraseMs - elapsedMs
+                val leadMs = config.effectivePreEraseWarningLeadMs
+                if (remainingMs <= leadMs &&
+                    config.preEraseWarningSentForAuthTimestamp != config.lastAuthTimestamp
+                ) {
+                    preferences.updatePolicy { cfg ->
+                        cfg.copy(preEraseWarningSentForAuthTimestamp = cfg.lastAuthTimestamp)
+                    }
+                    protectionEngine.postPreEraseWarningNotification(
+                        remainingMs = remainingMs,
+                        hideSensitivePreviews = config.hideSensitivePreviews
+                    )
+                    auditEngine.recordEvent(
+                        eventCode = "PRE_ERASE_WARNING",
+                        riskLevel = RiskLevel.ELEVATED,
+                        actionTaken = "LOCAL_CHECKIN_REMINDER",
+                        detail = "Pre-erase check-in reminder posted with ${remainingMs / 60_000L}m remaining."
+                    )
+                }
             }
         }
     }

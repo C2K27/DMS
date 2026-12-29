@@ -70,6 +70,9 @@ class DmsPreferencesRepository(private val context: Context) {
         val INACTIVITY_LOCK_MIN = longPreferencesKey("inactivity_lock_min")
         val INACTIVITY_ERASE_ENABLED = booleanPreferencesKey("inactivity_erase_enabled")
         val INACTIVITY_ERASE_MIN = longPreferencesKey("inactivity_erase_min")
+        val PRE_ERASE_WARNING_ENABLED = booleanPreferencesKey("pre_erase_warning_enabled")
+        val PRE_ERASE_WARNING_LEAD_MIN = longPreferencesKey("pre_erase_warning_lead_min")
+        val PRE_ERASE_WARNING_SENT_FOR_AUTH_TS = longPreferencesKey("pre_erase_warning_sent_for_auth_ts")
 
         val PANIC_LOCK_VAULT = booleanPreferencesKey("panic_lock_vault")
         val PANIC_CLEAR_CLIPBOARD = booleanPreferencesKey("panic_clear_clipboard")
@@ -166,6 +169,9 @@ class DmsPreferencesRepository(private val context: Context) {
             inactivityLockMinutes = prefs[Keys.INACTIVITY_LOCK_MIN] ?: defaultConfig.inactivityLockMinutes,
             inactivityEraseEnabled = prefs[Keys.INACTIVITY_ERASE_ENABLED] ?: defaultConfig.inactivityEraseEnabled,
             inactivityEraseMinutes = prefs[Keys.INACTIVITY_ERASE_MIN] ?: defaultConfig.inactivityEraseMinutes,
+            preEraseWarningEnabled = prefs[Keys.PRE_ERASE_WARNING_ENABLED] ?: defaultConfig.preEraseWarningEnabled,
+            preEraseWarningLeadMinutes = (prefs[Keys.PRE_ERASE_WARNING_LEAD_MIN] ?: defaultConfig.preEraseWarningLeadMinutes).coerceAtLeast(1L),
+            preEraseWarningSentForAuthTimestamp = prefs[Keys.PRE_ERASE_WARNING_SENT_FOR_AUTH_TS] ?: 0L,
             panicTapLockVault = prefs[Keys.PANIC_LOCK_VAULT] ?: defaultConfig.panicTapLockVault,
             panicTapClearClipboard = prefs[Keys.PANIC_CLEAR_CLIPBOARD] ?: defaultConfig.panicTapClearClipboard,
             panicTapClearTempData = prefs[Keys.PANIC_CLEAR_TEMP] ?: defaultConfig.panicTapClearTempData,
@@ -243,6 +249,9 @@ class DmsPreferencesRepository(private val context: Context) {
             prefs[Keys.INACTIVITY_LOCK_MIN] = next.inactivityLockMinutes
             prefs[Keys.INACTIVITY_ERASE_ENABLED] = next.inactivityEraseEnabled
             prefs[Keys.INACTIVITY_ERASE_MIN] = next.inactivityEraseMinutes
+            prefs[Keys.PRE_ERASE_WARNING_ENABLED] = next.preEraseWarningEnabled
+            prefs[Keys.PRE_ERASE_WARNING_LEAD_MIN] = next.preEraseWarningLeadMinutes.coerceAtLeast(1L)
+            prefs[Keys.PRE_ERASE_WARNING_SENT_FOR_AUTH_TS] = next.preEraseWarningSentForAuthTimestamp
 
             prefs[Keys.PANIC_LOCK_VAULT] = next.panicTapLockVault
             prefs[Keys.PANIC_CLEAR_CLIPBOARD] = next.panicTapClearClipboard

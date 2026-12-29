@@ -20,13 +20,28 @@ data class VaultFileEntity(
     val cryptoFormatVersion: Int = 1
 )
 
+@Entity(tableName = "decoy_files")
+data class DecoyFileEntity(
+    @PrimaryKey val id: String,
+    val opaqueAlias: String,
+    val diskFileName: String,
+    val displayLabel: String,
+    val mimeType: String,
+    val sizeBytes: Long,
+    val folder: String = "",
+    val tagsCsv: String = "",
+    val sha256Hash: String = "",
+    val sequenceOrder: Long = 0L
+)
+
 data class VaultItem(
     val entity: VaultFileEntity,
     val displayLabel: String,
     val mimeType: String,
     val sanitizationCode: String,
     val folder: String = "",
-    val tags: List<String> = emptyList()
+    val tags: List<String> = emptyList(),
+    val isDecoy: Boolean = false
 )
 
 @Entity(tableName = "audit_events")

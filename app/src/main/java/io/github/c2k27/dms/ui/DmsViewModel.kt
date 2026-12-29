@@ -57,6 +57,7 @@ data class DmsUiState(
     val policy: DmsPolicyConfig = DmsPolicyConfig(),
     val vaultItems: List<VaultItem> = emptyList(),
     val vaultFileCount: Int = 0,
+    val decoyItemCount: Int = 0,
     val auditRecords: List<AuditRecord> = emptyList(),
     val securityChecks: List<SecurityCheckItem> = emptyList(),
     val nowMillis: Long = System.currentTimeMillis(),
@@ -120,6 +121,13 @@ data class DmsUiState(
             if (!policy.inactivityEraseEnabled) return 0L
             val deadline = policy.lastAuthTimestamp + (policy.inactivityEraseMinutes.coerceAtLeast(5L) * 60_000L)
             return (deadline - nowMillis).coerceAtLeast(0L)
+        }
+
+    val isPreEraseWarningActive: Boolean
+        get() {
+            if (!policy.inactivityEraseEnabled || !policy.preEraseWarningEnabled) return false
+            val rem = inactivityEraseRemainingMs
+            return rem in 1L..policy.effectivePreEraseWarningLeadMs
         }
 
     val airplaneElapsedMs: Long
@@ -206,11 +214,14 @@ class DmsViewModel(application: Application) : AndroidViewModel(application) {
 
     val uiState: StateFlow<DmsUiState> = combine(
         app.preferences.policyFlow,
-        app.vaultRepository.activeEntities,
+        combine(
+            app.vaultRepository.activeEntities,
+            app.decoyVaultRepository.activeDecoyItems
+        ) { realEntities, decoyItems -> realEntities to decoyItems },
         app.auditEngine.observeRecentRecords(80),
         auxiliaryFlow,
         transientFlow
-    ) { policy, entities, audits, aux, tr ->
+    ) { policy, (entities, decoyItems), audits, aux, tr ->
         val realUnlocked = app.cryptoEngine.isSessionActive() && !policy.isVaultLocked
         val effectiveSessionMode = when {
             tr.vaultUi.sessionMode == VaultSessionMode.DECOY_VAULT -> VaultSessionMode.DECOY_VAULT
@@ -220,15 +231,16 @@ class DmsViewModel(application: Application) : AndroidViewModel(application) {
         }
         val isDecoy = effectiveSessionMode == VaultSessionMode.DECOY_VAULT
         val effectiveUnlocked = effectiveSessionMode != VaultSessionMode.LOCKED
-        val decryptedItems = if (realUnlocked && !isDecoy) {
-            entities.map { app.vaultRepository.decryptMetadata(it) }
-        } else {
-            emptyList()
+        val visibleItems = when {
+            isDecoy -> decoyItems
+            realUnlocked -> entities.map { app.vaultRepository.decryptMetadata(it) }
+            else -> emptyList()
         }
         DmsUiState(
             policy = policy,
-            vaultItems = decryptedItems,
-            vaultFileCount = if (isDecoy) 0 else entities.size,
+            vaultItems = visibleItems,
+            vaultFileCount = if (isDecoy) decoyItems.size else entities.size,
+            decoyItemCount = decoyItems.size,
             auditRecords = audits,
             securityChecks = aux.checks,
             nowMillis = tr.now,
@@ -618,6 +630,7 @@ class DmsViewModel(application: Application) : AndroidViewModel(application) {
                     pinLockoutUntilMillis = 0L,
                     lastAuthTimestamp = now,
                     lastActivityTimestamp = now,
+                    preEraseWarningSentForAuthTimestamp = 0L,
                     lastAttentionReason = ""
                 )
             }
@@ -805,8 +818,10 @@ class DmsViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
 
+        val preUnlockPolicy = app.preferences.getPolicySnapshot()
         sessionModeFlow.value = VaultSessionMode.PRIMARY_UNLOCKED
         app.cryptoEngine.startAuthenticatedSession()
+        app.protectionEngine.cancelPreEraseWarningNotification()
         app.preferences.updatePolicy { cfg ->
             cfg.copy(
                 isVaultLocked = false,
@@ -815,6 +830,7 @@ class DmsViewModel(application: Application) : AndroidViewModel(application) {
                 pinLockoutUntilMillis = 0L,
                 lastAuthTimestamp = now,
                 lastActivityTimestamp = now,
+                preEraseWarningSentForAuthTimestamp = 0L,
                 currentRiskLevel = RiskLevel.LOW,
                 lastAttentionReason = ""
             )
@@ -822,13 +838,16 @@ class DmsViewModel(application: Application) : AndroidViewModel(application) {
         app.auditEngine.recordEvent(
             eventCode = "AUTH_UNLOCK",
             riskLevel = RiskLevel.LOW,
-            actionTaken = "SESSION_ESTABLISHED",
-            detail = "METHOD=$method"
+            actionTaken = "SESSION_ESTABLISHED_AND_CHECKIN",
+            detail = "METHOD=$method · PASSIVE_CHECKIN_REFRESHED"
         )
-        statusMessageFlow.value = if (usbCancelOutcome == UsbGraceCancelOutcome.CANCELLED_BY_OWNER) {
-            "Vault unlocked ($method). Pending USB wipe cancelled."
-        } else {
-            "Vault unlocked ($method)."
+        statusMessageFlow.value = when {
+            usbCancelOutcome == UsbGraceCancelOutcome.CANCELLED_BY_OWNER ->
+                "Vault unlocked ($method). Pending USB wipe cancelled."
+            preUnlockPolicy.inactivityEraseEnabled ->
+                "Vault unlocked ($method). Check-in timer refreshed."
+            else ->
+                "Vault unlocked ($method)."
         }
     }
 
@@ -901,6 +920,15 @@ class DmsViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun triggerVaultCryptographicErasure(reason: String) {
+        if (sessionModeFlow.value == VaultSessionMode.DECOY_VAULT) {
+            viewModelScope.launch {
+                busyFlow.value = true
+                app.decoyVaultRepository.clearAllDecoyItems()
+                busyFlow.value = false
+                statusMessageFlow.value = "All vault files erased."
+            }
+            return
+        }
         viewModelScope.launch {
             busyFlow.value = true
             app.protectionEngine.executeVaultCryptographicErasure(reason)
@@ -925,6 +953,57 @@ class DmsViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun seedStarterDecoyNotes() {
+        viewModelScope.launch {
+            busyFlow.value = true
+            val added = app.decoyVaultRepository.seedRealisticStarterNotes()
+            busyFlow.value = false
+            statusMessageFlow.value = if (added > 0) {
+                "Stocked $added realistic starter note(s) in your Decoy Vault."
+            } else {
+                "Starter decoy notes are already stocked."
+            }
+        }
+    }
+
+    fun addDecoyNoteFromSettings(title: String, body: String, folder: String) {
+        viewModelScope.launch {
+            busyFlow.value = true
+            val res = app.decoyVaultRepository.createDecoyNote(title, body, folder)
+            busyFlow.value = false
+            res.fold(
+                onSuccess = { item -> statusMessageFlow.value = "Added decoy note: ${item.displayLabel}" },
+                onFailure = { err -> statusMessageFlow.value = "Decoy note failed: ${err.message}" }
+            )
+        }
+    }
+
+    fun importFilesIntoDecoyVault(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        viewModelScope.launch {
+            busyFlow.value = true
+            val report = app.decoyVaultRepository.importDecoyFilesFromUris(uris)
+            busyFlow.value = false
+            statusMessageFlow.value = when {
+                report.failedCount == 0 && report.importedCount == 1 ->
+                    "Added 1 file to Decoy Vault."
+                report.failedCount == 0 ->
+                    "Added ${report.importedCount} files to Decoy Vault."
+                else ->
+                    "Added ${report.importedCount} decoy file(s); ${report.failedCount} failed."
+            }
+        }
+    }
+
+    fun clearDecoyVaultContents() {
+        viewModelScope.launch {
+            busyFlow.value = true
+            app.decoyVaultRepository.clearAllDecoyItems()
+            busyFlow.value = false
+            statusMessageFlow.value = "Decoy Vault cleared."
+        }
+    }
+
     fun setVaultSearchQuery(query: String) {
         vaultSearchQueryFlow.value = query
     }
@@ -943,28 +1022,85 @@ class DmsViewModel(application: Application) : AndroidViewModel(application) {
         newFolder: String,
         newTags: List<String>
     ) {
-        if (sessionModeFlow.value == VaultSessionMode.DECOY_VAULT) {
-            statusMessageFlow.value = "Session is read-only."
-            return
-        }
+        val isDecoy = sessionModeFlow.value == VaultSessionMode.DECOY_VAULT || item.isDecoy
         viewModelScope.launch {
             busyFlow.value = true
-            val result = app.vaultRepository.updateItemMetadata(
-                existing = item,
-                newLabel = newLabel,
-                newFolder = newFolder,
-                newTags = newTags
-            )
+            val result = if (isDecoy) {
+                app.decoyVaultRepository.updateDecoyMetadata(item, newLabel, newFolder, newTags)
+            } else {
+                app.vaultRepository.updateItemMetadata(item, newLabel, newFolder, newTags)
+            }
             busyFlow.value = false
             result.fold(
                 onSuccess = { updated ->
-                    recordUserActivity()
-                    statusMessageFlow.value = "Encrypted metadata updated: ${updated.displayLabel}"
+                    if (!isDecoy) recordUserActivity()
+                    statusMessageFlow.value = "Updated: ${updated.displayLabel}"
                 },
                 onFailure = { err ->
                     statusMessageFlow.value = "Metadata update failed: ${err.message}"
                 }
             )
+        }
+    }
+
+    fun bulkMoveVaultItems(items: List<VaultItem>, targetFolder: String) {
+        if (items.isEmpty()) return
+        val isDecoy = sessionModeFlow.value == VaultSessionMode.DECOY_VAULT || items.first().isDecoy
+        viewModelScope.launch {
+            busyFlow.value = true
+            val report = if (isDecoy) {
+                app.decoyVaultRepository.bulkUpdateMetadata(items, newFolder = targetFolder, tagsToAdd = emptyList())
+            } else {
+                app.vaultRepository.bulkUpdateMetadata(items, newFolder = targetFolder, tagsToAdd = emptyList())
+            }
+            busyFlow.value = false
+            if (!isDecoy) recordUserActivity()
+            val folderLabel = targetFolder.trim().ifBlank { "No folder" }
+            statusMessageFlow.value = if (report.failedCount == 0) {
+                "Moved ${report.affectedCount} item(s) to $folderLabel."
+            } else {
+                "Moved ${report.affectedCount} item(s); ${report.failedCount} failed."
+            }
+        }
+    }
+
+    fun bulkTagVaultItems(items: List<VaultItem>, tagsToAdd: List<String>) {
+        if (items.isEmpty() || tagsToAdd.isEmpty()) return
+        val isDecoy = sessionModeFlow.value == VaultSessionMode.DECOY_VAULT || items.first().isDecoy
+        viewModelScope.launch {
+            busyFlow.value = true
+            val report = if (isDecoy) {
+                app.decoyVaultRepository.bulkUpdateMetadata(items, newFolder = null, tagsToAdd = tagsToAdd)
+            } else {
+                app.vaultRepository.bulkUpdateMetadata(items, newFolder = null, tagsToAdd = tagsToAdd)
+            }
+            busyFlow.value = false
+            if (!isDecoy) recordUserActivity()
+            statusMessageFlow.value = if (report.failedCount == 0) {
+                "Tagged ${report.affectedCount} item(s)."
+            } else {
+                "Tagged ${report.affectedCount} item(s); ${report.failedCount} failed."
+            }
+        }
+    }
+
+    fun bulkEraseVaultItems(items: List<VaultItem>) {
+        if (items.isEmpty()) return
+        val isDecoy = sessionModeFlow.value == VaultSessionMode.DECOY_VAULT || items.first().isDecoy
+        viewModelScope.launch {
+            busyFlow.value = true
+            val report = if (isDecoy) {
+                app.decoyVaultRepository.bulkDeleteDecoyItems(items)
+            } else {
+                app.vaultRepository.bulkEraseFilesCryptographically(items.map { it.entity })
+            }
+            busyFlow.value = false
+            if (!isDecoy) recordUserActivity()
+            statusMessageFlow.value = if (report.failedCount == 0) {
+                "Permanently erased ${report.affectedCount} item(s)."
+            } else {
+                "Erased ${report.affectedCount} item(s); ${report.failedCount} failed."
+            }
         }
     }
 
@@ -998,10 +1134,6 @@ class DmsViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun openNewNoteEditor() {
-        if (sessionModeFlow.value == VaultSessionMode.DECOY_VAULT) {
-            statusMessageFlow.value = "Session is read-only."
-            return
-        }
         activeViewerFlow.value = ActiveVaultViewer.NoteViewerEditor(
             existingItem = null,
             initialTitle = "",
@@ -1021,23 +1153,28 @@ class DmsViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun saveEncryptedNote(existingItem: VaultItem?, title: String, body: String) {
-        if (sessionModeFlow.value == VaultSessionMode.DECOY_VAULT) {
-            closeSecureViewer()
-            return
-        }
+        val isDecoy = sessionModeFlow.value == VaultSessionMode.DECOY_VAULT || existingItem?.isDecoy == true
         viewModelScope.launch {
             busyFlow.value = true
-            val result = if (existingItem == null) {
-                app.vaultRepository.createEncryptedNote(title, body)
+            val result = if (isDecoy) {
+                if (existingItem == null) {
+                    app.decoyVaultRepository.createDecoyNote(title, body)
+                } else {
+                    app.decoyVaultRepository.updateDecoyNote(existingItem, title, body)
+                }
             } else {
-                app.vaultRepository.updateEncryptedNote(existingItem, title, body)
+                if (existingItem == null) {
+                    app.vaultRepository.createEncryptedNote(title, body)
+                } else {
+                    app.vaultRepository.updateEncryptedNote(existingItem, title, body)
+                }
             }
             busyFlow.value = false
             result.fold(
                 onSuccess = { item ->
-                    recordUserActivity()
+                    if (!isDecoy) recordUserActivity()
                     closeSecureViewer()
-                    statusMessageFlow.value = "Encrypted note sealed: ${item.entity.opaqueAlias}"
+                    statusMessageFlow.value = "Note saved: ${item.displayLabel}"
                 },
                 onFailure = { err ->
                     statusMessageFlow.value = "Note save failed: ${err.message}"
@@ -1048,13 +1185,18 @@ class DmsViewModel(application: Application) : AndroidViewModel(application) {
 
     fun openVaultItem(item: VaultItem) {
         val mime = item.mimeType.lowercase()
+        val isDecoy = sessionModeFlow.value == VaultSessionMode.DECOY_VAULT || item.isDecoy
         when {
             mime.startsWith("image/") -> {
                 viewModelScope.launch {
                     busyFlow.value = true
                     try {
-                        val bytes = app.vaultRepository.decryptToBytes(item.entity)
-                        recordUserActivity()
+                        val bytes = if (isDecoy) {
+                            app.decoyVaultRepository.readDecoyBytes(item)
+                        } else {
+                            app.vaultRepository.decryptToBytes(item.entity)
+                        }
+                        if (!isDecoy) recordUserActivity()
                         activeViewerFlow.value = ActiveVaultViewer.PhotoViewer(item = item, imageBytes = bytes)
                     } catch (e: Exception) {
                         statusMessageFlow.value = "In-memory decryption failed: ${e.message}"
@@ -1067,10 +1209,14 @@ class DmsViewModel(application: Application) : AndroidViewModel(application) {
                 viewModelScope.launch {
                     busyFlow.value = true
                     try {
-                        val bytes = app.vaultRepository.decryptToBytes(item.entity)
+                        val bytes = if (isDecoy) {
+                            app.decoyVaultRepository.readDecoyBytes(item)
+                        } else {
+                            app.vaultRepository.decryptToBytes(item.entity)
+                        }
                         val text = String(bytes, Charsets.UTF_8)
                         Arrays.fill(bytes, 0.toByte())
-                        recordUserActivity()
+                        if (!isDecoy) recordUserActivity()
                         activeViewerFlow.value = ActiveVaultViewer.NoteViewerEditor(
                             existingItem = item,
                             initialTitle = item.displayLabel,
@@ -1088,8 +1234,12 @@ class DmsViewModel(application: Application) : AndroidViewModel(application) {
                 viewModelScope.launch {
                     busyFlow.value = true
                     try {
-                        val bytes = app.vaultRepository.decryptToBytes(item.entity)
-                        recordUserActivity()
+                        val bytes = if (isDecoy) {
+                            app.decoyVaultRepository.readDecoyBytes(item)
+                        } else {
+                            app.vaultRepository.decryptToBytes(item.entity)
+                        }
+                        if (!isDecoy) recordUserActivity()
                         activeViewerFlow.value = ActiveVaultViewer.PdfViewer(item = item, pdfBytes = bytes)
                     } catch (e: Exception) {
                         statusMessageFlow.value = "In-app PDF decryption failed: ${e.message}"
@@ -1111,19 +1261,19 @@ class DmsViewModel(application: Application) : AndroidViewModel(application) {
             statusMessageFlow.value = "Camera capture cancelled; temp file shredded."
             return
         }
-        if (sessionModeFlow.value == VaultSessionMode.DECOY_VAULT) {
-            app.vaultRepository.shredTempCaptureFile(tempFile)
-            statusMessageFlow.value = "Capture unavailable."
-            return
-        }
+        val isDecoy = sessionModeFlow.value == VaultSessionMode.DECOY_VAULT
         viewModelScope.launch {
             busyFlow.value = true
-            val result = app.vaultRepository.importPrivateCameraCapture(tempFile)
+            val result = if (isDecoy) {
+                app.decoyVaultRepository.importDecoyCameraCapture(tempFile)
+            } else {
+                app.vaultRepository.importPrivateCameraCapture(tempFile)
+            }
             busyFlow.value = false
             result.fold(
                 onSuccess = { item ->
-                    recordUserActivity()
-                    statusMessageFlow.value = "Zero-gallery capture sealed (EXIF scrubbed): ${item.entity.opaqueAlias}"
+                    if (!isDecoy) recordUserActivity()
+                    statusMessageFlow.value = "Private photo saved (EXIF scrubbed): ${item.displayLabel}"
                 },
                 onFailure = { err ->
                     statusMessageFlow.value = "Camera vault seal failed: ${err.message}"
@@ -1146,62 +1296,80 @@ class DmsViewModel(application: Application) : AndroidViewModel(application) {
     fun importPendingSharedItems() {
         val queue = pendingSharedItemsFlow.value
         if (queue.isEmpty()) return
-        if (sessionModeFlow.value == VaultSessionMode.DECOY_VAULT) {
-            pendingSharedItemsFlow.value = emptyList()
-            statusMessageFlow.value = "Import unavailable."
-            return
-        }
+        val isDecoy = sessionModeFlow.value == VaultSessionMode.DECOY_VAULT
         viewModelScope.launch {
             busyFlow.value = true
             var imported = 0
             var failed = 0
             for (item in queue) {
-                val res = when (item) {
-                    is PendingShareItem.SharedUri -> app.vaultRepository.importFileFromUri(item.uri)
-                    is PendingShareItem.SharedText -> app.vaultRepository.createEncryptedNote(item.title, item.body)
+                val res = if (isDecoy) {
+                    when (item) {
+                        is PendingShareItem.SharedUri -> app.decoyVaultRepository.importDecoyFileFromUri(item.uri)
+                        is PendingShareItem.SharedText -> app.decoyVaultRepository.createDecoyNote(item.title, item.body)
+                    }
+                } else {
+                    when (item) {
+                        is PendingShareItem.SharedUri -> app.vaultRepository.importFileFromUri(item.uri)
+                        is PendingShareItem.SharedText -> app.vaultRepository.createEncryptedNote(item.title, item.body)
+                    }
                 }
                 if (res.isSuccess) imported++ else failed++
             }
             pendingSharedItemsFlow.value = emptyList()
             busyFlow.value = false
-            recordUserActivity()
+            if (!isDecoy) recordUserActivity()
             statusMessageFlow.value = if (failed == 0) {
-                "Scrubbed & sealed $imported shared item(s) into vault."
+                "Scrubbed & saved $imported shared item(s) into vault."
             } else {
-                "Sealed $imported shared item(s); $failed failed."
+                "Saved $imported shared item(s); $failed failed."
             }
         }
     }
 
     fun importFileIntoVault(uri: Uri) {
-        if (sessionModeFlow.value == VaultSessionMode.DECOY_VAULT) {
-            statusMessageFlow.value = "Import unavailable."
-            return
-        }
+        importFilesIntoVault(listOf(uri))
+    }
+
+    fun importFilesIntoVault(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        val isDecoy = sessionModeFlow.value == VaultSessionMode.DECOY_VAULT
         viewModelScope.launch {
             busyFlow.value = true
-            val result = app.vaultRepository.importFileFromUri(uri)
+            val report = if (isDecoy) {
+                app.decoyVaultRepository.importDecoyFilesFromUris(uris)
+            } else {
+                app.vaultRepository.importFilesFromUris(uris)
+            }
             busyFlow.value = false
-            result.fold(
-                onSuccess = { item ->
-                    recordUserActivity()
-                    statusMessageFlow.value = "Metadata scrubbed (${item.sanitizationCode}) & sealed: ${item.entity.opaqueAlias}"
-                },
-                onFailure = { err ->
-                    statusMessageFlow.value = "Import failed: ${err.message}"
-                }
-            )
+            if (report.importedCount > 0 && !isDecoy) {
+                recordUserActivity()
+            }
+            statusMessageFlow.value = when {
+                report.importedCount == 1 && report.failedCount == 0 ->
+                    "Metadata scrubbed & saved: ${report.lastImportedItem?.displayLabel ?: "1 file"}"
+                report.importedCount > 1 && report.failedCount == 0 ->
+                    "Metadata scrubbed & saved ${report.importedCount} files into vault."
+                report.importedCount > 0 ->
+                    "Saved ${report.importedCount} file(s); ${report.failedCount} failed."
+                else ->
+                    "Import failed for selected file(s)."
+            }
         }
     }
 
     fun openTemporaryDecryptedPreview(item: VaultItem) {
+        val isDecoy = sessionModeFlow.value == VaultSessionMode.DECOY_VAULT || item.isDecoy
         viewModelScope.launch {
             busyFlow.value = true
-            val result = app.vaultRepository.decryptToTempPreviewUri(item)
+            val result = if (isDecoy) {
+                app.decoyVaultRepository.createTempPreviewUri(item)
+            } else {
+                app.vaultRepository.decryptToTempPreviewUri(item)
+            }
             busyFlow.value = false
             result.fold(
                 onSuccess = { uri ->
-                    recordUserActivity()
+                    if (!isDecoy) recordUserActivity()
                     previewUriFlow.value = uri to item.mimeType
                 },
                 onFailure = { err ->
@@ -1212,24 +1380,34 @@ class DmsViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun exportDecryptedCopy(item: VaultItem, destinationUri: Uri) {
+        val isDecoy = sessionModeFlow.value == VaultSessionMode.DECOY_VAULT || item.isDecoy
         viewModelScope.launch {
             busyFlow.value = true
-            val result = app.vaultRepository.exportDecryptedCopyToUri(item, destinationUri)
+            val result = if (isDecoy) {
+                app.decoyVaultRepository.exportDecoyCopyToUri(item, destinationUri)
+            } else {
+                app.vaultRepository.exportDecryptedCopyToUri(item, destinationUri)
+            }
             busyFlow.value = false
             result.fold(
-                onSuccess = { statusMessageFlow.value = "Decrypted copy exported via SAF." },
+                onSuccess = { statusMessageFlow.value = "Copy exported via file picker." },
                 onFailure = { err -> statusMessageFlow.value = "Export failed: ${err.message}" }
             )
         }
     }
 
     fun eraseSingleVaultFile(item: VaultItem) {
+        val isDecoy = sessionModeFlow.value == VaultSessionMode.DECOY_VAULT || item.isDecoy
         viewModelScope.launch {
             busyFlow.value = true
-            val result = app.vaultRepository.eraseFileCryptographically(item.entity)
+            val result = if (isDecoy) {
+                app.decoyVaultRepository.deleteDecoyItem(item)
+            } else {
+                app.vaultRepository.eraseFileCryptographically(item.entity)
+            }
             busyFlow.value = false
             result.fold(
-                onSuccess = { statusMessageFlow.value = "Cryptographically erased: ${item.entity.opaqueAlias}" },
+                onSuccess = { statusMessageFlow.value = "Permanently erased: ${item.displayLabel}" },
                 onFailure = { err -> statusMessageFlow.value = "File erasure failed: ${err.message}" }
             )
         }
@@ -1258,7 +1436,14 @@ class DmsViewModel(application: Application) : AndroidViewModel(application) {
     fun resetInactivityClockNow() {
         viewModelScope.launch {
             val now = System.currentTimeMillis()
-            app.preferences.updatePolicy { it.copy(lastAuthTimestamp = now, lastActivityTimestamp = now) }
+            app.protectionEngine.cancelPreEraseWarningNotification()
+            app.preferences.updatePolicy {
+                it.copy(
+                    lastAuthTimestamp = now,
+                    lastActivityTimestamp = now,
+                    preEraseWarningSentForAuthTimestamp = 0L
+                )
+            }
             app.auditEngine.recordEvent(
                 eventCode = "TIMER_CHECKIN",
                 riskLevel = RiskLevel.LOW,

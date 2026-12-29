@@ -34,6 +34,33 @@ interface VaultFileDao {
 }
 
 @Dao
+interface DecoyFileDao {
+    @Query("SELECT * FROM decoy_files ORDER BY sequenceOrder DESC")
+    fun observeAll(): Flow<List<DecoyFileEntity>>
+
+    @Query("SELECT * FROM decoy_files ORDER BY sequenceOrder DESC")
+    suspend fun getAllOnce(): List<DecoyFileEntity>
+
+    @Query("SELECT * FROM decoy_files WHERE id = :id LIMIT 1")
+    suspend fun getById(id: String): DecoyFileEntity?
+
+    @Query("SELECT COALESCE(MAX(sequenceOrder), 0) FROM decoy_files")
+    suspend fun getMaxSequenceOrder(): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(file: DecoyFileEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(files: List<DecoyFileEntity>)
+
+    @Query("DELETE FROM decoy_files WHERE id = :id")
+    suspend fun deleteById(id: String)
+
+    @Query("DELETE FROM decoy_files")
+    suspend fun deleteAll()
+}
+
+@Dao
 interface AuditEventDao {
     @Query("SELECT * FROM audit_events ORDER BY timestamp DESC LIMIT :limit")
     fun observeRecentEvents(limit: Int = 100): Flow<List<AuditEventEntity>>

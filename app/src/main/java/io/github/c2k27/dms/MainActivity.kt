@@ -715,7 +715,7 @@ private fun DmsRootApp(
                                 onStealthDuressLogoTriggered = { viewModel.triggerStealthDuressWipe() },
                                 onTryCompleteShakeSecondGate = { viewModel.tryCompleteShakeSecondGate() },
                                 onLockVault = { viewModel.lockVaultNow() },
-                                onImportUri = { viewModel.importFileIntoVault(it) },
+                                onImportUris = { viewModel.importFilesIntoVault(it) },
                                 onPrepareCameraCapture = { viewModel.preparePrivateCameraCapture() },
                                 onCameraCaptureComplete = { file, ok -> viewModel.onPrivateCameraCaptureComplete(file, ok) },
                                 onImportPendingShares = { viewModel.importPendingSharedItems() },
@@ -727,6 +727,9 @@ private fun DmsRootApp(
                                 onUpdateItemMetadata = { item, label, folder, tags ->
                                     viewModel.updateVaultItemMetadata(item, label, folder, tags)
                                 },
+                                onBulkMoveItems = { items, folder -> viewModel.bulkMoveVaultItems(items, folder) },
+                                onBulkTagItems = { items, tags -> viewModel.bulkTagVaultItems(items, tags) },
+                                onBulkEraseItems = { items -> viewModel.bulkEraseVaultItems(items) },
                                 onPreviewItem = { viewModel.openVaultItem(it) },
                                 onCloseViewer = { viewModel.closeSecureViewer() },
                                 onSaveNote = { existing, title, body -> viewModel.saveEncryptedNote(existing, title, body) },
@@ -797,7 +800,13 @@ private fun DmsRootApp(
                                 onExecuteAuthorizedDeviceWipe = { token ->
                                     viewModel.triggerAuthorizedDeviceWipe(token)
                                 },
-                                onRotateMasterKey = { viewModel.rotateVaultMasterKey() }
+                                onRotateMasterKey = { viewModel.rotateVaultMasterKey() },
+                                onSeedStarterDecoyNotes = { viewModel.seedStarterDecoyNotes() },
+                                onAddDecoyNote = { title, body, folder ->
+                                    viewModel.addDecoyNoteFromSettings(title, body, folder)
+                                },
+                                onImportDecoyUris = { uris -> viewModel.importFilesIntoDecoyVault(uris) },
+                                onClearDecoyVault = { viewModel.clearDecoyVaultContents() }
                             )
                         }
 

@@ -49,6 +49,12 @@ class DmsApplication : Application() {
             auditEngine = auditEngine
         )
     }
+    val decoyVaultRepository: io.github.c2k27.dms.core.storage.DecoyVaultRepository by lazy {
+        io.github.c2k27.dms.core.storage.DecoyVaultRepository(
+            context = this,
+            decoyFileDao = database.decoyFileDao()
+        )
+    }
     val recoveryEngine: RecoveryEngine by lazy {
         RecoveryEngine(
             context = this,

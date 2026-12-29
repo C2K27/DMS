@@ -645,6 +645,55 @@ class VaultRepository(
             }
         }
 
+    suspend fun importFilesFromUris(uris: List<Uri>): BatchImportReport = withContext(Dispatchers.IO) {
+        var imported = 0
+        var failed = 0
+        var lastItem: VaultItem? = null
+        for (uri in uris) {
+            val res = importFileFromUri(uri)
+            if (res.isSuccess) {
+                imported++
+                lastItem = res.getOrNull()
+            } else {
+                failed++
+            }
+        }
+        BatchImportReport(imported, failed, lastItem)
+    }
+
+    suspend fun bulkUpdateMetadata(
+        items: List<VaultItem>,
+        newFolder: String?,
+        tagsToAdd: List<String>
+    ): BatchOperationReport = withContext(Dispatchers.IO) {
+        var affected = 0
+        var failed = 0
+        val cleanAddTags = sanitizeTags(tagsToAdd)
+        for (item in items) {
+            val targetFolder = if (newFolder != null) sanitizeFolder(newFolder) else item.folder
+            val mergedTags = sanitizeTags(item.tags + cleanAddTags)
+            val res = updateItemMetadata(
+                existing = item,
+                newLabel = item.displayLabel,
+                newFolder = targetFolder,
+                newTags = mergedTags
+            )
+            if (res.isSuccess) affected++ else failed++
+        }
+        BatchOperationReport(affected, failed)
+    }
+
+    suspend fun bulkEraseFilesCryptographically(entities: List<VaultFileEntity>): BatchOperationReport =
+        withContext(Dispatchers.IO) {
+            var affected = 0
+            var failed = 0
+            for (entity in entities) {
+                val res = eraseFileCryptographically(entity)
+                if (res.isSuccess) affected++ else failed++
+            }
+            BatchOperationReport(affected, failed)
+        }
+
     private fun encodeMetadataJson(
         label: String,
         mimeType: String,

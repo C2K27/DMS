@@ -52,6 +52,7 @@ class ProtectionEngine(
         const val CHANNEL_ALERTS = "dms_alerts_channel"
         const val ALERT_NOTIFICATION_ID = 4102
         const val USB_WIPE_NOTIFICATION_ID = 4103
+        const val PRE_ERASE_WARNING_NOTIFICATION_ID = 4104
     }
 
     private val devicePolicyManager: DevicePolicyManager =
@@ -210,6 +211,7 @@ class ProtectionEngine(
                 requireFreshAuth = true,
                 masterKeyFingerprint = newFingerprint,
                 masterKeyEpoch = nextEpoch,
+                preEraseWarningSentForAuthTimestamp = 0L,
                 currentRiskLevel = RiskLevel.HIGH,
                 lastAttentionReason = "Vault cryptographically erased ($reason)"
             )
@@ -292,6 +294,7 @@ class ProtectionEngine(
                 lastBackupHealthPassed = false,
                 usbWipePendingDeadlineMillis = 0L,
                 usbWipePendingReason = "",
+                preEraseWarningSentForAuthTimestamp = 0L,
                 currentRiskLevel = RiskLevel.LOW,
                 lastAttentionReason = ""
             )
@@ -403,6 +406,7 @@ class ProtectionEngine(
     fun cancelSensitiveNotifications() {
         try {
             NotificationManagerCompat.from(context).cancel(ALERT_NOTIFICATION_ID)
+            NotificationManagerCompat.from(context).cancel(PRE_ERASE_WARNING_NOTIFICATION_ID)
         } catch (_: Exception) {
         }
     }
@@ -411,6 +415,67 @@ class ProtectionEngine(
         try {
             NotificationManagerCompat.from(context).cancel(USB_WIPE_NOTIFICATION_ID)
         } catch (_: Exception) {
+        }
+    }
+
+    fun cancelPreEraseWarningNotification() {
+        try {
+            NotificationManagerCompat.from(context).cancel(PRE_ERASE_WARNING_NOTIFICATION_ID)
+        } catch (_: Exception) {
+        }
+    }
+
+    fun postPreEraseWarningNotification(remainingMs: Long, hideSensitivePreviews: Boolean) {
+        ensureNotificationChannels()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) return
+        }
+        val launchIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        }
+        val pendingIntent = PendingIntent.getActivity(
+            context,
+            PRE_ERASE_WARNING_NOTIFICATION_ID,
+            launchIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val totalMinutes = ((remainingMs + 59_999L) / 60_000L).coerceAtLeast(1L)
+        val countdownLabel = when {
+            totalMinutes >= 1_440L -> "${totalMinutes / 1_440L}d ${(totalMinutes % 1_440L) / 60L}h"
+            totalMinutes >= 60L -> "${totalMinutes / 60L}h ${totalMinutes % 60L}m"
+            else -> "${totalMinutes}m"
+        }
+        val title = if (hideSensitivePreviews) {
+            "DMS Check-In Reminder"
+        } else {
+            "Auto-Erase in $countdownLabel"
+        }
+        val body = if (hideSensitivePreviews) {
+            "Open DMS and unlock to refresh your offline check-in timer."
+        } else {
+            "Unlock DMS or check in before time runs out to keep your local vault."
+        }
+        val visibility = if (hideSensitivePreviews) {
+            NotificationCompat.VISIBILITY_SECRET
+        } else {
+            NotificationCompat.VISIBILITY_PRIVATE
+        }
+        val notification = NotificationCompat.Builder(context, CHANNEL_ALERTS)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setContentIntent(pendingIntent)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setVisibility(visibility)
+            .setAutoCancel(true)
+            .build()
+        try {
+            NotificationManagerCompat.from(context).notify(PRE_ERASE_WARNING_NOTIFICATION_ID, notification)
+        } catch (_: SecurityException) {
         }
     }
 

@@ -2,6 +2,7 @@ package io.github.c2k27.dms.ui.screens
 
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandVertically
@@ -74,6 +75,7 @@ import io.github.c2k27.dms.core.storage.DuressActionMode
 import io.github.c2k27.dms.core.storage.UsbWipeTarget
 import io.github.c2k27.dms.ui.DmsUiState
 import io.github.c2k27.dms.ui.components.BadgeTone
+import io.github.c2k27.dms.ui.components.DecoyVaultStockingSection
 import io.github.c2k27.dms.ui.components.DmsCard
 import io.github.c2k27.dms.ui.components.DmsDestructiveButton
 import io.github.c2k27.dms.ui.components.DmsDivider
@@ -127,6 +129,10 @@ fun SettingsScreen(
     onRequestDeviceAdmin: () -> Unit,
     onExecuteAuthorizedDeviceWipe: (String) -> Unit,
     onRotateMasterKey: () -> Unit,
+    onSeedStarterDecoyNotes: () -> Unit,
+    onAddDecoyNote: (title: String, body: String, folder: String) -> Unit,
+    onImportDecoyUris: (List<Uri>) -> Unit,
+    onClearDecoyVault: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -398,6 +404,17 @@ fun SettingsScreen(
                             },
                             testTag = "settings_duress_mode_erase"
                         )
+                        if (isDecoyMode && !state.isDecoySession) {
+                            DmsDivider()
+                            DecoyVaultStockingSection(
+                                decoyItemCount = state.decoyItemCount,
+                                isBusy = state.isBusy,
+                                onSeedStarterNotes = onSeedStarterDecoyNotes,
+                                onAddDecoyNote = onAddDecoyNote,
+                                onImportDecoyUris = onImportDecoyUris,
+                                onClearDecoyVault = onClearDecoyVault
+                            )
+                        }
                     }
 
                     DmsDivider()

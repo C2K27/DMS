@@ -487,7 +487,7 @@ fun DmsPresetChipGrid(
     options: List<Pair<String, Long>>,
     selectedValue: Long,
     onSelect: (Long) -> Unit,
-    onCustomClick: () -> Unit,
+    onCustomClick: (() -> Unit)?,
     isCustomSelected: Boolean,
     tagPrefix: String,
     modifier: Modifier = Modifier
@@ -506,12 +506,14 @@ fun DmsPresetChipGrid(
                 testTag = "${tagPrefix}_$label"
             )
         }
-        DmsChip(
-            label = if (isCustomSelected) "Custom (${DmsFormatters.formatDurationMinutes(selectedValue)})" else "Custom",
-            selected = isCustomSelected,
-            onClick = onCustomClick,
-            testTag = "${tagPrefix}_custom"
-        )
+        if (onCustomClick != null) {
+            DmsChip(
+                label = if (isCustomSelected) "Custom (${DmsFormatters.formatDurationMinutes(selectedValue)})" else "Custom",
+                selected = isCustomSelected,
+                onClick = onCustomClick,
+                testTag = "${tagPrefix}_custom"
+            )
+        }
     }
 }
 
