@@ -84,7 +84,7 @@ fun DmsCard(
     containerColor: Color = DmsSurface,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val shape = RoundedCornerShape(14.dp)
+    val shape = RoundedCornerShape(16.dp)
     val resolvedSurface = if (activeFocus && containerColor == DmsSurface) DmsSurfaceFocused else containerColor
     val resolvedBorder = if (activeFocus && borderColor == DmsHairline) DmsBorderSubtle else borderColor
 
@@ -93,7 +93,7 @@ fun DmsCard(
             .fillMaxWidth()
             .clip(shape)
             .background(resolvedSurface)
-            .border(width = 0.75.dp, color = resolvedBorder, shape = shape)
+            .border(width = 0.85.dp, color = resolvedBorder, shape = shape)
             .padding(horizontal = 18.dp, vertical = 16.dp),
         content = content
     )
@@ -130,7 +130,7 @@ fun DmsPrimaryButton(
     Button(
         onClick = onClick,
         enabled = enabled,
-        shape = RoundedCornerShape(10.dp),
+        shape = RoundedCornerShape(12.dp),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
         colors = ButtonDefaults.buttonColors(
             containerColor = DmsActionPrimaryBg,
@@ -171,9 +171,9 @@ fun DmsSecondaryButton(
     OutlinedButton(
         onClick = onClick,
         enabled = enabled,
-        shape = RoundedCornerShape(10.dp),
+        shape = RoundedCornerShape(12.dp),
         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
-        border = BorderStroke(1.dp, if (enabled) borderColor else DmsHairline),
+        border = BorderStroke(0.85.dp, if (enabled) borderColor else DmsHairline),
         colors = ButtonDefaults.outlinedButtonColors(
             containerColor = DmsSurfaceElevated,
             contentColor = accentTextColor,
@@ -212,7 +212,7 @@ fun DmsDestructiveButton(
         Button(
             onClick = onClick,
             enabled = enabled,
-            shape = RoundedCornerShape(10.dp),
+            shape = RoundedCornerShape(12.dp),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
             colors = ButtonDefaults.buttonColors(
                 containerColor = DmsCrimson,
@@ -240,9 +240,9 @@ fun DmsDestructiveButton(
         OutlinedButton(
             onClick = onClick,
             enabled = enabled,
-            shape = RoundedCornerShape(10.dp),
+            shape = RoundedCornerShape(12.dp),
             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
-            border = BorderStroke(1.dp, if (enabled) DmsCrimson.copy(alpha = 0.45f) else DmsHairline),
+            border = BorderStroke(0.85.dp, if (enabled) DmsCrimson.copy(alpha = 0.42f) else DmsHairline),
             colors = ButtonDefaults.outlinedButtonColors(
                 containerColor = DmsCrimsonBg,
                 contentColor = DmsCrimson,
@@ -330,6 +330,60 @@ fun SectionHeader(
                 text = trailing.uppercase(Locale.US),
                 color = DmsTextMuted,
                 style = MaterialTheme.typography.labelSmall
+            )
+        }
+    }
+}
+
+@Composable
+fun DmsSectionTitleRow(
+    title: String,
+    icon: ImageVector,
+    iconTint: Color = DmsTextSecondary,
+    badgeText: String? = null,
+    badgeTone: BadgeTone = BadgeTone.NEUTRAL,
+    badgeTestTag: String? = null,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.weight(1f)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(28.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(DmsSurface)
+                    .border(0.75.dp, DmsHairline, RoundedCornerShape(8.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = iconTint,
+                    modifier = Modifier.size(15.dp)
+                )
+            }
+            Spacer(modifier = Modifier.width(10.dp))
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                color = DmsTextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        if (!badgeText.isNullOrBlank()) {
+            Spacer(modifier = Modifier.width(10.dp))
+            StatusBadge(
+                text = badgeText,
+                tone = badgeTone,
+                modifier = if (badgeTestTag != null) Modifier.testTag(badgeTestTag) else Modifier
             )
         }
     }
@@ -439,13 +493,13 @@ fun DmsNoticeBanner(
         modifier = modifier
             .fillMaxWidth()
             .height(IntrinsicSize.Min)
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(12.dp))
             .background(bg)
-            .border(0.75.dp, accent.copy(alpha = 0.22f), RoundedCornerShape(10.dp))
+            .border(0.75.dp, accent.copy(alpha = 0.24f), RoundedCornerShape(12.dp))
     ) {
         Box(
             modifier = Modifier
-                .width(3.dp)
+                .width(2.5.dp)
                 .fillMaxHeight()
                 .background(accent.copy(alpha = 0.85f))
         )

@@ -12,8 +12,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Warning
@@ -28,9 +30,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.github.c2k27.dms.core.crypto.BiometricStatus
 import io.github.c2k27.dms.core.protection.StealthMultiTapDetector
@@ -45,6 +50,7 @@ import io.github.c2k27.dms.ui.components.DmsSecondaryButton
 import io.github.c2k27.dms.ui.components.dmsTextFieldColors
 import io.github.c2k27.dms.ui.theme.DmsAmber
 import io.github.c2k27.dms.ui.theme.DmsCrimson
+import io.github.c2k27.dms.ui.theme.DmsTextMuted
 import io.github.c2k27.dms.ui.theme.DmsTextPrimary
 import io.github.c2k27.dms.ui.theme.DmsTextSecondary
 
@@ -58,6 +64,7 @@ internal fun VaultAuthGate(
     onTryCompleteShakeSecondGate: () -> Boolean,
     modifier: Modifier = Modifier
 ) {
+    val haptic = LocalHapticFeedback.current
     var pinInput by remember { mutableStateOf("") }
     var confirmPinInput by remember { mutableStateOf("") }
     var localError by remember { mutableStateOf<String?>(null) }
@@ -67,17 +74,23 @@ internal fun VaultAuthGate(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .padding(horizontal = 24.dp, vertical = 20.dp),
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 24.dp, vertical = 28.dp),
         contentAlignment = Alignment.Center
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            verticalArrangement = Arrangement.spacedBy(18.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 Box(
                     modifier = Modifier
-                        .size(48.dp)
+                        .size(64.dp)
                         .clickable(
                             interactionSource = stealthInteractionSource,
                             indication = null
@@ -100,16 +113,22 @@ internal fun VaultAuthGate(
                             }
                         }
                         .testTag("vault_lock_logo_stealth_target"),
-                    contentAlignment = Alignment.CenterStart
+                    contentAlignment = Alignment.Center
                 ) {
-                    DmsLogoMark(size = 40.dp)
+                    DmsLogoMark(size = 56.dp)
                 }
 
-                Spacer(modifier = Modifier.height(2.dp))
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "OFFLINE VAULT · ZERO CLOUD",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = DmsTextMuted
+                )
                 Text(
                     text = if (state.policy.pinConfigured) "Unlock Vault" else "Create Your PIN",
                     style = MaterialTheme.typography.displaySmall,
-                    color = DmsTextPrimary
+                    color = DmsTextPrimary,
+                    textAlign = TextAlign.Center
                 )
                 Text(
                     text = if (state.policy.pinConfigured) {
@@ -122,7 +141,8 @@ internal fun VaultAuthGate(
                         "Choose a 4 to 16 digit PIN to lock your private files. Everything stays offline on this phone with no accounts."
                     },
                     color = DmsTextSecondary,
-                    style = MaterialTheme.typography.bodyMedium
+                    style = MaterialTheme.typography.bodyMedium,
+                    textAlign = TextAlign.Center
                 )
             }
 
@@ -166,7 +186,7 @@ internal fun VaultAuthGate(
                 )
             }
 
-            DmsCard {
+            DmsCard(activeFocus = true) {
                 OutlinedTextField(
                     value = pinInput,
                     onValueChange = {
@@ -176,7 +196,7 @@ internal fun VaultAuthGate(
                         }
                     },
                     enabled = !lockoutActive && !state.isBusy,
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(12.dp),
                     label = {
                         Text(
                             if (state.policy.pinConfigured) "Enter PIN" else "Choose a PIN (4 to 16 digits)",
@@ -202,7 +222,7 @@ internal fun VaultAuthGate(
                                 localError = null
                             }
                         },
-                        shape = RoundedCornerShape(10.dp),
+                        shape = RoundedCornerShape(12.dp),
                         label = { Text("Confirm PIN", style = MaterialTheme.typography.bodySmall) },
                         singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
@@ -237,6 +257,7 @@ internal fun VaultAuthGate(
                         else -> "Create PIN & Open"
                     },
                     onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         if (state.policy.pinConfigured) {
                             onUnlockWithPin(pinInput)
                             pinInput = ""
@@ -265,7 +286,10 @@ internal fun VaultAuthGate(
                     DmsSecondaryButton(
                         text = "Unlock with Fingerprint / Face",
                         icon = Icons.Filled.Fingerprint,
-                        onClick = onRequestBiometricUnlock,
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onRequestBiometricUnlock()
+                        },
                         testTag = "vault_biometric_button",
                         modifier = Modifier.fillMaxWidth()
                     )

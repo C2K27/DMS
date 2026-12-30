@@ -11,6 +11,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
@@ -21,6 +23,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Usb
@@ -44,8 +47,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.c2k27.dms.core.protection.UsbWipePolicyEvaluator
@@ -63,6 +69,7 @@ import io.github.c2k27.dms.ui.theme.DmsTextSecondary
 import io.github.c2k27.dms.ui.theme.IbmPlexMonoFontFamily
 import io.github.c2k27.dms.ui.theme.IbmPlexSansFontFamily
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun UsbConnectWipeSection(
     state: DmsUiState,
@@ -75,42 +82,30 @@ fun UsbConnectWipeSection(
     onRequestDeviceAdmin: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val haptic = LocalHapticFeedback.current
     var showArmDialog by remember { mutableStateOf(false) }
     var showOsLimits by remember { mutableStateOf(false) }
+    var showCustomDelayDialog by remember { mutableStateOf(false) }
 
     val policy = state.policy
     val isArmed = policy.usbConnectWipeEnabled
     val isDeviceResetTarget = policy.usbWipeTarget == UsbWipeTarget.FULL_DEVICE_RESET
+    val safeDelaySec = UsbWipePolicyEvaluator.clampGraceDelaySeconds(policy.usbWipeGraceDelaySeconds)
+    val delayLabel = UsbWipePolicyEvaluator.formatGraceDelayLabel(safeDelaySec)
+    val isCustomDelay = safeDelaySec !in UsbWipePolicyEvaluator.GRACE_DELAY_PRESETS_SECONDS
 
     Column(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = Icons.Filled.Usb,
-                    contentDescription = null,
-                    tint = if (isArmed) DmsCrimson else DmsAmber,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = "USB-Connect Wipe",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = DmsTextPrimary
-                )
-            }
-            StatusBadge(
-                text = if (isArmed) "ARMED · ${policy.usbWipeTarget.shortBadge}" else "OFF",
-                tone = if (isArmed) BadgeTone.CRIMSON else BadgeTone.NEUTRAL,
-                modifier = Modifier.testTag("${tagPrefix}_usb_wipe_status_badge")
-            )
-        }
+        DmsSectionTitleRow(
+            title = "USB-Connect Wipe",
+            icon = Icons.Filled.Usb,
+            iconTint = if (isArmed) DmsCrimson else DmsAmber,
+            badgeText = if (isArmed) "ARMED · ${policy.usbWipeTarget.shortBadge}" else "OFF",
+            badgeTone = if (isArmed) BadgeTone.CRIMSON else BadgeTone.NEUTRAL,
+            badgeTestTag = "${tagPrefix}_usb_wipe_status_badge"
+        )
 
         DmsCard(
             borderColor = if (isArmed) DmsCrimson.copy(alpha = 0.45f) else DmsHairline
@@ -123,6 +118,7 @@ fun UsbConnectWipeSection(
                     if (enable) {
                         showArmDialog = true
                     } else {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onDisarmUsbConnectWipe()
                     }
                 },
@@ -203,36 +199,38 @@ fun UsbConnectWipeSection(
                     color = DmsTextMuted
                 )
                 Text(
-                    text = if (policy.usbWipeGraceDelaySeconds == 0) {
-                        "Immediate (0s)"
-                    } else {
-                        "${policy.usbWipeGraceDelaySeconds}s to cancel"
-                    },
+                    text = "$delayLabel to cancel",
                     style = MaterialTheme.typography.labelSmall,
-                    color = if (policy.usbWipeGraceDelaySeconds == 0) DmsCrimson else DmsEmerald
+                    color = DmsEmerald
                 )
             }
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "Gives you time to unlock DMS with your primary PIN or biometrics after an accidental plug before erasure runs.",
+                text = "Minimum 10 seconds so you always have time to unlock DMS with your primary PIN or biometrics after an accidental plug.",
                 style = MaterialTheme.typography.bodySmall,
                 color = DmsTextSecondary
             )
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(
+            Spacer(modifier = Modifier.height(10.dp))
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 UsbWipePolicyEvaluator.GRACE_DELAY_PRESETS_SECONDS.forEach { seconds ->
-                    val label = if (seconds == 0) "0s" else "${seconds}s"
+                    val label = UsbWipePolicyEvaluator.formatGraceDelayLabel(seconds)
                     DmsChip(
                         label = label,
-                        selected = policy.usbWipeGraceDelaySeconds == seconds,
+                        selected = !isCustomDelay && safeDelaySec == seconds,
                         onClick = { onSetUsbWipeGraceDelay(seconds) },
-                        testTag = "${tagPrefix}_usb_wipe_delay_${seconds}s",
-                        modifier = Modifier.weight(1f)
+                        testTag = "${tagPrefix}_usb_wipe_delay_${seconds}s"
                     )
                 }
+                DmsChip(
+                    label = if (isCustomDelay) "Custom ($delayLabel)" else "Custom",
+                    selected = isCustomDelay,
+                    onClick = { showCustomDelayDialog = true },
+                    testTag = "${tagPrefix}_usb_wipe_delay_custom"
+                )
             }
 
             DmsDivider()
@@ -265,15 +263,15 @@ fun UsbConnectWipeSection(
                 color = DmsTextSecondary
             )
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .defaultMinSize(minHeight = 48.dp)
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(RoundedCornerShape(12.dp))
                     .background(DmsSurfaceRecessed)
-                    .border(0.75.dp, DmsHairline, RoundedCornerShape(10.dp))
+                    .border(0.75.dp, DmsHairline, RoundedCornerShape(12.dp))
                     .clickable { showOsLimits = !showOsLimits }
                     .padding(horizontal = 12.dp, vertical = 10.dp)
                     .testTag("${tagPrefix}_usb_wipe_os_limits_toggle"),
@@ -331,20 +329,125 @@ fun UsbConnectWipeSection(
         }
     }
 
+    if (showCustomDelayDialog) {
+        CustomUsbGraceDelayDialog(
+            currentSeconds = safeDelaySec,
+            onDismiss = { showCustomDelayDialog = false },
+            onSaveSeconds = { seconds ->
+                showCustomDelayDialog = false
+                onSetUsbWipeGraceDelay(seconds)
+            }
+        )
+    }
+
     if (showArmDialog) {
         ArmUsbConnectWipeDialog(
             target = policy.usbWipeTarget,
-            graceDelaySeconds = policy.usbWipeGraceDelaySeconds,
+            graceDelaySeconds = safeDelaySec,
             trustedPortFilterEnabled = policy.usbWipeTrustedPortFilterEnabled,
             hasRecentBackup = policy.isBackupRecent,
             isDeviceAdminActive = state.isDeviceAdminActive || state.isDeviceOwner,
             onDismiss = { showArmDialog = false },
             onConfirmArm = {
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                 showArmDialog = false
                 onArmUsbConnectWipe()
             }
         )
     }
+}
+
+@Composable
+private fun CustomUsbGraceDelayDialog(
+    currentSeconds: Int,
+    onDismiss: () -> Unit,
+    onSaveSeconds: (Int) -> Unit
+) {
+    var secondsInput by remember(currentSeconds) { mutableStateOf(currentSeconds.toString()) }
+    val parsed = secondsInput.toIntOrNull()
+    val isValid = parsed != null &&
+        parsed in UsbWipePolicyEvaluator.MIN_GRACE_DELAY_SECONDS..UsbWipePolicyEvaluator.MAX_GRACE_DELAY_SECONDS
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = DmsSurfaceElevated,
+        shape = RoundedCornerShape(16.dp),
+        title = {
+            Text(
+                text = "Custom USB Grace Delay",
+                style = MaterialTheme.typography.titleLarge,
+                color = DmsTextPrimary
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "Enter a double-digit delay between ${UsbWipePolicyEvaluator.MIN_GRACE_DELAY_SECONDS} and ${UsbWipePolicyEvaluator.MAX_GRACE_DELAY_SECONDS} seconds.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = DmsTextSecondary
+                )
+                OutlinedTextField(
+                    value = secondsInput,
+                    onValueChange = { next ->
+                        if (next.all(Char::isDigit) && next.length <= 4) {
+                            secondsInput = next
+                        }
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    label = {
+                        Text(
+                            text = "Seconds (${UsbWipePolicyEvaluator.MIN_GRACE_DELAY_SECONDS} to ${UsbWipePolicyEvaluator.MAX_GRACE_DELAY_SECONDS})",
+                            fontFamily = IbmPlexSansFontFamily
+                        )
+                    },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    colors = dmsTextFieldColors(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("usb_wipe_custom_delay_input")
+                )
+                if (parsed != null && isValid) {
+                    Text(
+                        text = "Cancel window: ${UsbWipePolicyEvaluator.formatGraceDelayLabel(parsed)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = DmsEmerald
+                    )
+                } else if (secondsInput.isNotEmpty()) {
+                    Text(
+                        text = "Must be at least ${UsbWipePolicyEvaluator.MIN_GRACE_DELAY_SECONDS} seconds (max ${UsbWipePolicyEvaluator.MAX_GRACE_DELAY_SECONDS}s).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = DmsCrimson
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            DmsPrimaryButton(
+                text = "Save Delay",
+                enabled = isValid,
+                onClick = {
+                    val value = parsed ?: UsbWipePolicyEvaluator.DEFAULT_GRACE_DELAY_SECONDS
+                    onSaveSeconds(UsbWipePolicyEvaluator.clampGraceDelaySeconds(value))
+                },
+                testTag = "usb_wipe_custom_delay_save_button"
+            )
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+            ) {
+                Text(
+                    text = "Cancel",
+                    color = DmsTextSecondary,
+                    fontFamily = IbmPlexSansFontFamily,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 13.sp
+                )
+            }
+        }
+    )
 }
 
 @Composable
@@ -358,16 +461,16 @@ private fun UsbWipeTargetOptionCard(
     testTag: String
 ) {
     val borderColor = if (selected) accentColor.copy(alpha = 0.72f) else DmsHairline
-    val bgColor = if (selected) accentColor.copy(alpha = 0.10f) else DmsSurfaceRecessed
+    val bgColor = if (selected) accentColor.copy(alpha = 0.09f) else DmsSurfaceRecessed
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = 48.dp)
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(12.dp))
             .background(bgColor)
-            .border(if (selected) 1.25.dp else 0.75.dp, borderColor, RoundedCornerShape(10.dp))
+            .border(if (selected) 1.dp else 0.75.dp, borderColor, RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 10.dp)
+            .padding(horizontal = 14.dp, vertical = 12.dp)
             .testTag(testTag),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
@@ -411,6 +514,7 @@ fun ArmUsbConnectWipeDialog(
 ) {
     var phraseInput by remember { mutableStateOf("") }
     val phraseMatches = phraseInput.trim() == UsbWipePolicyEvaluator.ARM_CONFIRMATION_PHRASE
+    val safeDelayLabel = UsbWipePolicyEvaluator.formatGraceDelayLabel(graceDelaySeconds)
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -431,7 +535,7 @@ fun ArmUsbConnectWipeDialog(
                 DmsNoticeBanner(
                     icon = Icons.Filled.Warning,
                     title = "FALSE-TRIGGER WARNING",
-                    body = "Car infotainment ports, shared charging cables, USB-C hubs, and smart power banks often negotiate USB data links. Plugging into one while your vault is locked or screen is off will trigger this wipe rule.",
+                    body = "Car infotainment ports, shared charging cables, USB-C hubs, and smart power banks often negotiate USB data links. Plugging into one while your vault is locked or screen is off will start this wipe countdown.",
                     tone = BadgeTone.CRIMSON,
                     modifier = Modifier.testTag("usb_wipe_arm_false_trigger_warning")
                 )
@@ -451,13 +555,7 @@ fun ArmUsbConnectWipeDialog(
                         if (target == UsbWipeTarget.FULL_DEVICE_RESET && !isDeviceAdminActive) {
                             append("Device Admin is currently OFF, so DMS will fall back immediately to zero-trace App Vault wipe until enabled. ")
                         }
-                        append(
-                            if (graceDelaySeconds == 0) {
-                                "Grace delay: 0s (immediate wipe with no cancel window). "
-                            } else {
-                                "Grace delay: ${graceDelaySeconds}s (unlock with primary PIN or biometrics before expiry to cancel). "
-                            }
-                        )
+                        append("Grace delay: $safeDelayLabel (unlock with primary PIN or biometrics before expiry to cancel). ")
                         append(
                             if (trustedPortFilterEnabled) {
                                 "Trusted Port Filter: ON (data hosts, ADB, and untrusted USB HID only). "
@@ -482,7 +580,7 @@ fun ArmUsbConnectWipeDialog(
                     value = phraseInput,
                     onValueChange = { phraseInput = it.uppercase() },
                     singleLine = true,
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(12.dp),
                     label = { Text("Type ARM USB WIPE to confirm", fontFamily = IbmPlexSansFontFamily) },
                     placeholder = { Text("ARM USB WIPE", fontFamily = IbmPlexMonoFontFamily) },
                     colors = dmsTextFieldColors(focusedBorderColor = DmsCrimson),

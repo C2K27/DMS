@@ -12,6 +12,7 @@ import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import io.github.c2k27.dms.core.protection.DirectBootUsbWipeSnapshot
 import io.github.c2k27.dms.core.protection.PendingFallbackUsbWipe
+import io.github.c2k27.dms.core.protection.UsbWipePolicyEvaluator
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -159,7 +160,9 @@ class DmsPreferencesRepository(private val context: Context) {
             trustedUsbDeviceIds = prefs[Keys.TRUSTED_USB_DEVICE_IDS] ?: emptySet(),
             usbConnectWipeEnabled = prefs[Keys.USB_WIPE_ENABLED] ?: false,
             usbWipeTarget = usbWipeTarget,
-            usbWipeGraceDelaySeconds = (prefs[Keys.USB_WIPE_GRACE_SECONDS] ?: defaultConfig.usbWipeGraceDelaySeconds).coerceIn(0, 30),
+            usbWipeGraceDelaySeconds = UsbWipePolicyEvaluator.clampGraceDelaySeconds(
+                prefs[Keys.USB_WIPE_GRACE_SECONDS] ?: defaultConfig.usbWipeGraceDelaySeconds
+            ),
             usbWipeTrustedPortFilterEnabled = prefs[Keys.USB_WIPE_TRUSTED_PORT_FILTER] ?: true,
             usbWipePendingDeadlineMillis = prefs[Keys.USB_WIPE_PENDING_DEADLINE] ?: 0L,
             usbWipePendingReason = prefs[Keys.USB_WIPE_PENDING_REASON] ?: "",
@@ -238,7 +241,7 @@ class DmsPreferencesRepository(private val context: Context) {
 
             prefs[Keys.USB_WIPE_ENABLED] = next.usbConnectWipeEnabled
             prefs[Keys.USB_WIPE_TARGET] = next.usbWipeTarget.code
-            prefs[Keys.USB_WIPE_GRACE_SECONDS] = next.usbWipeGraceDelaySeconds.coerceIn(0, 30)
+            prefs[Keys.USB_WIPE_GRACE_SECONDS] = UsbWipePolicyEvaluator.clampGraceDelaySeconds(next.usbWipeGraceDelaySeconds)
             prefs[Keys.USB_WIPE_TRUSTED_PORT_FILTER] = next.usbWipeTrustedPortFilterEnabled
             prefs[Keys.USB_WIPE_PENDING_DEADLINE] = next.usbWipePendingDeadlineMillis
             prefs[Keys.USB_WIPE_PENDING_REASON] = next.usbWipePendingReason
@@ -287,7 +290,7 @@ class DmsPreferencesRepository(private val context: Context) {
             directBootPrefs().edit()
                 .putBoolean("usb_wipe_armed", policy.usbConnectWipeEnabled)
                 .putString("usb_wipe_target", policy.usbWipeTarget.code)
-                .putInt("usb_wipe_grace_sec", policy.usbWipeGraceDelaySeconds.coerceIn(0, 30))
+                .putInt("usb_wipe_grace_sec", UsbWipePolicyEvaluator.clampGraceDelaySeconds(policy.usbWipeGraceDelaySeconds))
                 .putBoolean("usb_wipe_trusted_filter", policy.usbWipeTrustedPortFilterEnabled)
                 .apply()
             if (!policy.usbConnectWipeEnabled) {
@@ -305,7 +308,9 @@ class DmsPreferencesRepository(private val context: Context) {
         return DirectBootUsbWipeSnapshot(
             armed = prefs.getBoolean("usb_wipe_armed", false),
             target = target,
-            graceDelaySeconds = prefs.getInt("usb_wipe_grace_sec", 10).coerceIn(0, 30),
+            graceDelaySeconds = UsbWipePolicyEvaluator.clampGraceDelaySeconds(
+                prefs.getInt("usb_wipe_grace_sec", UsbWipePolicyEvaluator.DEFAULT_GRACE_DELAY_SECONDS)
+            ),
             trustedPortFilterEnabled = prefs.getBoolean("usb_wipe_trusted_filter", true)
         )
     }

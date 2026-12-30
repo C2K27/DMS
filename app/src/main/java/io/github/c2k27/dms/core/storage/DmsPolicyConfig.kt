@@ -175,7 +175,7 @@ data class DmsPolicyConfig(
 
     val usbConnectWipeEnabled: Boolean = false,
     val usbWipeTarget: UsbWipeTarget = UsbWipeTarget.APP_VAULT_ONLY,
-    val usbWipeGraceDelaySeconds: Int = 10,
+    val usbWipeGraceDelaySeconds: Int = 30,
     val usbWipeTrustedPortFilterEnabled: Boolean = true,
     val usbWipePendingDeadlineMillis: Long = 0L,
     val usbWipePendingReason: String = "",

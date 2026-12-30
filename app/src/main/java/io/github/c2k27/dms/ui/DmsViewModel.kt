@@ -19,6 +19,7 @@ import io.github.c2k27.dms.core.monitor.UsbHidThreatClass
 import io.github.c2k27.dms.core.policy.PolicyAction
 import io.github.c2k27.dms.core.protection.DeviceWipeResult
 import io.github.c2k27.dms.core.protection.UsbGraceCancelOutcome
+import io.github.c2k27.dms.core.protection.UsbWipePolicyEvaluator
 import io.github.c2k27.dms.core.recovery.BackupVerificationReport
 import io.github.c2k27.dms.core.recovery.GeneratedRecoveryKey
 import io.github.c2k27.dms.core.recovery.RestoreTestReport
@@ -329,7 +330,8 @@ class DmsViewModel(application: Application) : AndroidViewModel(application) {
                 actionTaken = "USB_WIPE_ARMED",
                 detail = "USB-Connect Wipe armed (target=${updated.usbWipeTarget.code}, grace=${updated.usbWipeGraceDelaySeconds}s, filter=${updated.usbWipeTrustedPortFilterEnabled})."
             )
-            statusMessageFlow.value = "USB-Connect Wipe is now armed (${updated.usbWipeTarget.shortBadge}, ${updated.usbWipeGraceDelaySeconds}s delay)."
+            val delayLabel = UsbWipePolicyEvaluator.formatGraceDelayLabel(updated.usbWipeGraceDelaySeconds)
+            statusMessageFlow.value = "USB-Connect Wipe is now armed (${updated.usbWipeTarget.shortBadge}, $delayLabel delay)."
         }
     }
 
@@ -354,14 +356,11 @@ class DmsViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setUsbWipeGraceDelay(seconds: Int) {
-        val clamped = seconds.coerceIn(0, 30)
+        val clamped = UsbWipePolicyEvaluator.clampGraceDelaySeconds(seconds)
+        val label = UsbWipePolicyEvaluator.formatGraceDelayLabel(clamped)
         viewModelScope.launch {
             app.preferences.updatePolicy { it.copy(usbWipeGraceDelaySeconds = clamped) }
-            statusMessageFlow.value = if (clamped == 0) {
-                "USB grace delay set to 0s (immediate wipe)."
-            } else {
-                "USB grace delay set to ${clamped}s."
-            }
+            statusMessageFlow.value = "USB grace delay set to $label."
         }
     }
 

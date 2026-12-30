@@ -55,6 +55,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -76,6 +78,7 @@ import io.github.c2k27.dms.ui.components.DmsNoticeBanner
 import io.github.c2k27.dms.ui.components.DmsPresetChipGrid
 import io.github.c2k27.dms.ui.components.DmsPrimaryButton
 import io.github.c2k27.dms.ui.components.DmsSecondaryButton
+import io.github.c2k27.dms.ui.components.DmsSectionTitleRow
 import io.github.c2k27.dms.ui.components.DmsToggleRow
 import io.github.c2k27.dms.ui.components.StatusBadge
 import io.github.c2k27.dms.ui.components.UsbConnectWipeSection
@@ -140,6 +143,7 @@ fun ProtectionScreen(
     onOpenBackupScreen: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val haptic = LocalHapticFeedback.current
     var showPanicOptions by remember { mutableStateOf(false) }
     var showEraseConfirmDialog by remember { mutableStateOf(false) }
     var erasePhraseInput by remember { mutableStateOf("") }
@@ -281,7 +285,10 @@ fun ProtectionScreen(
                     DmsPrimaryButton(
                         text = "Check In",
                         icon = Icons.Outlined.Refresh,
-                        onClick = onResetInactivityClock,
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onResetInactivityClock()
+                        },
                         testTag = "protection_checkin_button",
                         modifier = Modifier.weight(1f)
                     )
@@ -289,7 +296,10 @@ fun ProtectionScreen(
                         DmsSecondaryButton(
                             text = "Lock Vault",
                             icon = Icons.Filled.Lock,
-                            onClick = onLockNow,
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onLockNow()
+                            },
                             testTag = "protection_lock_button",
                             modifier = Modifier.weight(1f)
                         )
@@ -319,10 +329,10 @@ fun ProtectionScreen(
 
         item(key = "protection_panic") {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    text = "Emergency Lockdown",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = DmsTextPrimary
+                DmsSectionTitleRow(
+                    title = "Emergency Lockdown",
+                    icon = Icons.Filled.Warning,
+                    iconTint = DmsCrimson
                 )
                 DmsCard {
                     Box(
@@ -331,10 +341,14 @@ fun ProtectionScreen(
                             .defaultMinSize(minHeight = 64.dp)
                             .clip(RoundedCornerShape(12.dp))
                             .background(DmsCrimsonBg)
-                            .border(1.dp, DmsCrimson.copy(alpha = 0.48f), RoundedCornerShape(12.dp))
+                            .border(0.85.dp, DmsCrimson.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
                             .combinedClickable(
-                                onClick = onPanicTapLevel1,
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    onPanicTapLevel1()
+                                },
                                 onLongClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                     erasePhraseInput = ""
                                     showEraseConfirmDialog = true
                                 }
@@ -493,30 +507,13 @@ fun ProtectionScreen(
 
         item(key = "protection_timers") {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Filled.LockClock,
-                            contentDescription = null,
-                            tint = DmsEmerald,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Inactivity Timers",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = DmsTextPrimary
-                        )
-                    }
-                    StatusBadge(
-                        text = if (state.policy.inactivityEraseEnabled) "ERASE ARMED" else "LOCK ONLY",
-                        tone = if (state.policy.inactivityEraseEnabled) BadgeTone.CRIMSON else BadgeTone.EMERALD
-                    )
-                }
+                DmsSectionTitleRow(
+                    title = "Inactivity Timers",
+                    icon = Icons.Filled.LockClock,
+                    iconTint = DmsEmerald,
+                    badgeText = if (state.policy.inactivityEraseEnabled) "ERASE ARMED" else "LOCK ONLY",
+                    badgeTone = if (state.policy.inactivityEraseEnabled) BadgeTone.CRIMSON else BadgeTone.EMERALD
+                )
 
                 DmsCard {
                     DmsToggleRow(
@@ -631,30 +628,13 @@ fun ProtectionScreen(
 
         item(key = "protection_guards") {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Outlined.Shield,
-                            contentDescription = null,
-                            tint = DmsTextSecondary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Automatic Device Guards",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = DmsTextPrimary
-                        )
-                    }
-                    StatusBadge(
-                        text = if (state.policy.monitoringServiceEnabled) "ACTIVE" else "PAUSED",
-                        tone = if (state.policy.monitoringServiceEnabled) BadgeTone.EMERALD else BadgeTone.NEUTRAL
-                    )
-                }
+                DmsSectionTitleRow(
+                    title = "Automatic Device Guards",
+                    icon = Icons.Outlined.Shield,
+                    iconTint = DmsTextSecondary,
+                    badgeText = if (state.policy.monitoringServiceEnabled) "ACTIVE" else "PAUSED",
+                    badgeTone = if (state.policy.monitoringServiceEnabled) BadgeTone.EMERALD else BadgeTone.NEUTRAL
+                )
 
                 DmsCard {
                     DmsToggleRow(

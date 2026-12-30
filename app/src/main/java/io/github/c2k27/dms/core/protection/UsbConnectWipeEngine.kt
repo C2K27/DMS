@@ -60,7 +60,22 @@ sealed class UsbWipeExecutionResult {
 object UsbWipePolicyEvaluator {
 
     const val ARM_CONFIRMATION_PHRASE = "ARM USB WIPE"
-    val GRACE_DELAY_PRESETS_SECONDS: List<Int> = listOf(0, 3, 10, 30)
+    const val MIN_GRACE_DELAY_SECONDS = 10
+    const val MAX_GRACE_DELAY_SECONDS = 3600
+    const val DEFAULT_GRACE_DELAY_SECONDS = 30
+    val GRACE_DELAY_PRESETS_SECONDS: List<Int> = listOf(15, 30, 60, 300)
+
+    fun clampGraceDelaySeconds(seconds: Int): Int =
+        seconds.coerceIn(MIN_GRACE_DELAY_SECONDS, MAX_GRACE_DELAY_SECONDS)
+
+    fun formatGraceDelayLabel(seconds: Int): String {
+        val safe = clampGraceDelaySeconds(seconds)
+        return when {
+            safe < 60 -> "${safe}s"
+            safe % 60 == 0 -> "${safe / 60}m"
+            else -> "${safe / 60}m ${safe % 60}s"
+        }
+    }
 
     fun isQualifyingUsbSignal(
         signalType: SignalType,
@@ -85,7 +100,7 @@ object UsbWipePolicyEvaluator {
         isVaultSessionActive: Boolean
     ): UsbWipeEvaluation {
         val reason = event.detail.ifBlank { event.type.label }
-        val delaySec = config.usbWipeGraceDelaySeconds.coerceIn(0, 30)
+        val delaySec = clampGraceDelaySeconds(config.usbWipeGraceDelaySeconds)
 
         if (event.isSimulated) {
             return UsbWipeEvaluation(
@@ -125,13 +140,8 @@ object UsbWipePolicyEvaluator {
             )
         }
 
-        val decision = if (delaySec == 0) {
-            UsbWipeDecision.TRIGGER_IMMEDIATE
-        } else {
-            UsbWipeDecision.START_GRACE_DELAY
-        }
         return UsbWipeEvaluation(
-            decision = decision,
+            decision = UsbWipeDecision.START_GRACE_DELAY,
             triggerReason = reason,
             graceDelaySeconds = delaySec,
             target = config.usbWipeTarget

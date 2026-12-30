@@ -114,6 +114,7 @@ import io.github.c2k27.dms.ui.theme.DmsHairline
 import io.github.c2k27.dms.ui.theme.DmsPureBlack
 import io.github.c2k27.dms.ui.theme.DmsSurface
 import io.github.c2k27.dms.ui.theme.DmsSurfaceElevated
+import io.github.c2k27.dms.ui.theme.DmsSurfaceRecessed
 import io.github.c2k27.dms.ui.theme.DmsTextMuted
 import io.github.c2k27.dms.ui.theme.DmsTextPrimary
 import io.github.c2k27.dms.ui.theme.DmsTextSecondary
@@ -570,7 +571,7 @@ private fun DmsRootApp(
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 if (!isSecondaryScreen) {
-                                    DmsLogoMark(size = 24.dp)
+                                    DmsLogoMark(size = 28.dp)
                                 }
                                 Text(
                                     text = topTitle,
@@ -597,10 +598,10 @@ private fun DmsRootApp(
             },
             bottomBar = {
                 if (!useNavigationRail && !isSecondaryScreen) {
-                    Column(modifier = Modifier.background(DmsSurface)) {
+                    Column(modifier = Modifier.background(DmsSurfaceRecessed)) {
                         HorizontalDivider(thickness = 0.75.dp, color = DmsHairline)
                         NavigationBar(
-                            containerColor = DmsSurface,
+                            containerColor = DmsSurfaceRecessed,
                             contentColor = DmsTextPrimary,
                             tonalElevation = 0.dp,
                             windowInsets = WindowInsets.navigationBars
@@ -646,7 +647,7 @@ private fun DmsRootApp(
             ) {
                 if (useNavigationRail && !isSecondaryScreen) {
                     NavigationRail(
-                        containerColor = DmsSurface,
+                        containerColor = DmsSurfaceRecessed,
                         contentColor = DmsTextPrimary,
                         modifier = Modifier.fillMaxHeight()
                     ) {
@@ -843,19 +844,19 @@ private fun DmsRootApp(
                 contentAlignment = Alignment.Center
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    DmsLogoMark(size = 48.dp)
-                    Spacer(modifier = Modifier.height(14.dp))
+                    DmsLogoMark(size = 64.dp)
+                    Spacer(modifier = Modifier.height(16.dp))
                     Text(
                         text = "DMS",
                         color = DmsTextPrimary,
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 18.sp,
-                        letterSpacing = (-0.3).sp
+                        fontSize = 20.sp,
+                        letterSpacing = (-0.4).sp
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "PRIVATE VAULT",
+                        text = "OFFLINE PRIVATE VAULT",
                         color = DmsTextMuted,
                         fontFamily = IbmPlexMonoFontFamily,
                         fontWeight = FontWeight.Medium,

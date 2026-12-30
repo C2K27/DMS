@@ -424,18 +424,22 @@ internal fun VaultItemRow(
                 )
                 Spacer(modifier = Modifier.width(10.dp))
             }
+            val iconTint = when {
+                item.mimeType.startsWith("text/") || item.mimeType.contains("pdf") -> DmsEmerald
+                else -> DmsTextPrimary
+            }
             Box(
                 modifier = Modifier
-                    .size(40.dp)
-                    .clip(RoundedCornerShape(10.dp))
+                    .size(42.dp)
+                    .clip(RoundedCornerShape(12.dp))
                     .background(DmsSurfaceRecessed)
-                    .border(0.75.dp, DmsHairline, RoundedCornerShape(10.dp)),
+                    .border(0.75.dp, DmsHairline, RoundedCornerShape(12.dp)),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = fileIcon,
                     contentDescription = friendlyTypeLabel(item.mimeType),
-                    tint = DmsTextPrimary,
+                    tint = iconTint,
                     modifier = Modifier.size(19.dp)
                 )
             }

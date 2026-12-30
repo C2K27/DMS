@@ -81,9 +81,11 @@ import io.github.c2k27.dms.ui.components.DmsDestructiveButton
 import io.github.c2k27.dms.ui.components.DmsDivider
 import io.github.c2k27.dms.ui.components.DmsFormatters
 import io.github.c2k27.dms.ui.components.DmsKeyValueRow
+import io.github.c2k27.dms.ui.components.DmsLogoMark
 import io.github.c2k27.dms.ui.components.DmsNoticeBanner
 import io.github.c2k27.dms.ui.components.DmsPrimaryButton
 import io.github.c2k27.dms.ui.components.DmsSecondaryButton
+import io.github.c2k27.dms.ui.components.DmsSectionTitleRow
 import io.github.c2k27.dms.ui.components.DmsToggleRow
 import io.github.c2k27.dms.ui.components.StatusBadge
 import io.github.c2k27.dms.ui.components.UsbConnectWipeSection
@@ -245,21 +247,13 @@ fun SettingsScreen(
                 BackupHealthStatus.FAILED -> BadgeTone.CRIMSON
             }
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Outlined.Backup, contentDescription = null, tint = DmsEmerald, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Offline Backup", style = MaterialTheme.typography.titleMedium, color = DmsTextPrimary)
-                    }
-                    StatusBadge(
-                        text = health.badgeLabel,
-                        tone = healthTone
-                    )
-                }
+                DmsSectionTitleRow(
+                    title = "Offline Backup",
+                    icon = Icons.Outlined.Backup,
+                    iconTint = DmsEmerald,
+                    badgeText = health.badgeLabel,
+                    badgeTone = healthTone
+                )
 
                 DmsCard {
                     Text(
@@ -304,29 +298,21 @@ fun SettingsScreen(
                 state.policy.duressShakeGestureEnabled
             val isDecoyMode = state.policy.duressActionMode == DuressActionMode.DECOY_EMPTY_VAULT
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Filled.Security, contentDescription = null, tint = DmsAmber, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Duress & Stealth Wipe", style = MaterialTheme.typography.titleMedium, color = DmsTextPrimary)
+                DmsSectionTitleRow(
+                    title = "Duress & Stealth Wipe",
+                    icon = Icons.Filled.Security,
+                    iconTint = DmsAmber,
+                    badgeText = when {
+                        state.policy.duressPinConfigured -> state.policy.duressActionMode.shortBadge
+                        anyDuressArmed -> "GESTURE ARMED"
+                        else -> "OFF"
+                    },
+                    badgeTone = when {
+                        state.policy.duressPinConfigured && !isDecoyMode -> BadgeTone.CRIMSON
+                        anyDuressArmed -> BadgeTone.AMBER
+                        else -> BadgeTone.NEUTRAL
                     }
-                    StatusBadge(
-                        text = when {
-                            state.policy.duressPinConfigured -> state.policy.duressActionMode.shortBadge
-                            anyDuressArmed -> "GESTURE ARMED"
-                            else -> "OFF"
-                        },
-                        tone = when {
-                            state.policy.duressPinConfigured && !isDecoyMode -> BadgeTone.CRIMSON
-                            anyDuressArmed -> BadgeTone.AMBER
-                            else -> BadgeTone.NEUTRAL
-                        }
-                    )
-                }
+                )
 
                 DmsCard(
                     borderColor = if (state.policy.duressLogoTapGestureEnabled ||
@@ -556,13 +542,36 @@ fun SettingsScreen(
 
         item(key = "settings_about") {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Outlined.Info, contentDescription = null, tint = DmsTextSecondary, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("About DMS", style = MaterialTheme.typography.titleMedium, color = DmsTextPrimary)
-                }
+                DmsSectionTitleRow(
+                    title = "About DMS",
+                    icon = Icons.Outlined.Info,
+                    iconTint = DmsTextSecondary,
+                    badgeText = "100% OFFLINE",
+                    badgeTone = BadgeTone.EMERALD
+                )
 
                 DmsCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        DmsLogoMark(size = 44.dp)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "DMS",
+                                style = MaterialTheme.typography.titleLarge,
+                                color = DmsTextPrimary
+                            )
+                            Text(
+                                text = "Dead Man's Switch · Offline Privacy Vault",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = DmsTextSecondary
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    DmsDivider()
                     DmsKeyValueRow(label = "Version", value = BuildConfig.VERSION_NAME)
                     DmsDivider()
                     DmsKeyValueRow(label = "License", value = "Apache-2.0 (Open Source)")

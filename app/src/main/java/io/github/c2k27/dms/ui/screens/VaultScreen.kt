@@ -56,8 +56,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.c2k27.dms.core.storage.VaultCategoryFilter
@@ -67,6 +70,7 @@ import io.github.c2k27.dms.ui.components.BadgeTone
 import io.github.c2k27.dms.ui.components.DmsCard
 import io.github.c2k27.dms.ui.components.DmsChip
 import io.github.c2k27.dms.ui.components.DmsDestructiveButton
+import io.github.c2k27.dms.ui.components.DmsLogoMark
 import io.github.c2k27.dms.ui.components.DmsNoticeBanner
 import io.github.c2k27.dms.ui.components.DmsPrimaryButton
 import io.github.c2k27.dms.ui.components.DmsSecondaryButton
@@ -158,6 +162,7 @@ fun VaultScreen(
         ActiveVaultViewer.Closed -> Unit
     }
 
+    val haptic = LocalHapticFeedback.current
     var pendingExportItem by remember { mutableStateOf<VaultItem?>(null) }
     var pendingCameraFile by remember { mutableStateOf<File?>(null) }
     var itemToErase by remember { mutableStateOf<VaultItem?>(null) }
@@ -361,8 +366,8 @@ fun VaultScreen(
                             cameraCaptureLauncher.launch(uri)
                         },
                         enabled = !state.isBusy,
-                        shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(1.dp, DmsBorderSubtle),
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(0.85.dp, DmsBorderSubtle),
                         colors = ButtonDefaults.outlinedButtonColors(
                             containerColor = DmsSurfaceElevated,
                             contentColor = DmsTextPrimary
@@ -379,9 +384,12 @@ fun VaultScreen(
                         )
                     }
                     OutlinedButton(
-                        onClick = onLockVault,
-                        shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(1.dp, DmsBorderSubtle),
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onLockVault()
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(0.85.dp, DmsBorderSubtle),
                         colors = ButtonDefaults.outlinedButtonColors(
                             containerColor = DmsSurfaceElevated,
                             contentColor = DmsTextPrimary
@@ -579,26 +587,26 @@ fun VaultScreen(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(vertical = 18.dp),
+                                .padding(vertical = 22.dp, horizontal = 8.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            Icon(
-                                imageVector = Icons.Outlined.LockOpen,
-                                contentDescription = "Empty vault",
-                                tint = DmsTextMuted,
-                                modifier = Modifier.size(30.dp)
+                            DmsLogoMark(
+                                size = 48.dp,
+                                contentDescriptionText = "Empty vault"
                             )
-                            Spacer(modifier = Modifier.height(10.dp))
+                            Spacer(modifier = Modifier.height(14.dp))
                             Text(
                                 text = "Your vault is empty",
                                 style = MaterialTheme.typography.titleMedium,
-                                color = DmsTextPrimary
+                                color = DmsTextPrimary,
+                                textAlign = TextAlign.Center
                             )
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
                                 text = "Import batches of photos or files, take private camera shots, or write notes. Location and EXIF data are stripped automatically.",
                                 color = DmsTextSecondary,
-                                style = MaterialTheme.typography.bodySmall
+                                style = MaterialTheme.typography.bodySmall,
+                                textAlign = TextAlign.Center
                             )
                         }
                     }

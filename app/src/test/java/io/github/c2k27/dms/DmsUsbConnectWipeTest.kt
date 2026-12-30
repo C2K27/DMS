@@ -121,12 +121,22 @@ class DmsUsbConnectWipeTest {
     }
 
     @Test
-    fun policyDefaultsOffAndTrustedPortFilterDistinguishesChargersFromDataHosts() {
+    fun policyDefaultsOffEnforcesDoubleDigitGraceDelayAndFiltersChargers() {
         val defaultPolicy = DmsPolicyConfig()
         assertFalse(defaultPolicy.usbConnectWipeEnabled)
         assertEquals(UsbWipeTarget.APP_VAULT_ONLY, defaultPolicy.usbWipeTarget)
-        assertEquals(10, defaultPolicy.usbWipeGraceDelaySeconds)
+        assertEquals(30, defaultPolicy.usbWipeGraceDelaySeconds)
         assertTrue(defaultPolicy.usbWipeTrustedPortFilterEnabled)
+        assertEquals(listOf(15, 30, 60, 300), UsbWipePolicyEvaluator.GRACE_DELAY_PRESETS_SECONDS)
+        assertEquals(10, UsbWipePolicyEvaluator.clampGraceDelaySeconds(0))
+        assertEquals(10, UsbWipePolicyEvaluator.clampGraceDelaySeconds(3))
+        assertEquals(10, UsbWipePolicyEvaluator.clampGraceDelaySeconds(9))
+        assertEquals(45, UsbWipePolicyEvaluator.clampGraceDelaySeconds(45))
+        assertEquals(3600, UsbWipePolicyEvaluator.clampGraceDelaySeconds(9999))
+        assertEquals("15s", UsbWipePolicyEvaluator.formatGraceDelayLabel(15))
+        assertEquals("1m", UsbWipePolicyEvaluator.formatGraceDelayLabel(60))
+        assertEquals("5m", UsbWipePolicyEvaluator.formatGraceDelayLabel(300))
+        assertEquals("1m 30s", UsbWipePolicyEvaluator.formatGraceDelayLabel(90))
 
         val disarmedEval = UsbWipePolicyEvaluator.evaluateTrigger(
             config = defaultPolicy,
@@ -141,7 +151,7 @@ class DmsUsbConnectWipeTest {
             usbConnectWipeEnabled = true,
             isVaultLocked = true,
             usbWipeTrustedPortFilterEnabled = true,
-            usbWipeGraceDelaySeconds = 10
+            usbWipeGraceDelaySeconds = 30
         )
         val chargerEval = UsbWipePolicyEvaluator.evaluateTrigger(
             config = armedLocked,
@@ -166,16 +176,45 @@ class DmsUsbConnectWipeTest {
                 isVaultSessionActive = false
             )
             assertEquals("Expected grace delay for $signal", UsbWipeDecision.START_GRACE_DELAY, eval.decision)
+            assertEquals(30, eval.graceDelaySeconds)
         }
 
-        val strictEval = UsbWipePolicyEvaluator.evaluateTrigger(
+        val strictClampedEval = UsbWipePolicyEvaluator.evaluateTrigger(
             config = armedLocked.copy(usbWipeTrustedPortFilterEnabled = false, usbWipeGraceDelaySeconds = 0),
             event = SignalEvent(SignalType.USB_CHARGING_ONLY, detail = "Unknown USB power"),
             isDeviceScreenOn = false,
             isKeyguardLocked = true,
             isVaultSessionActive = false
         )
-        assertEquals(UsbWipeDecision.TRIGGER_IMMEDIATE, strictEval.decision)
+        assertEquals(UsbWipeDecision.START_GRACE_DELAY, strictClampedEval.decision)
+        assertEquals(10, strictClampedEval.graceDelaySeconds)
+    }
+
+    @Test
+    fun preferencesAndDirectBootClampSubTenSecondsAndPersistCustomDelay() = runBlocking {
+        preferences.updatePolicy {
+            it.copy(
+                usbConnectWipeEnabled = true,
+                usbWipeGraceDelaySeconds = 3
+            )
+        }
+        assertEquals(10, preferences.getPolicySnapshot().usbWipeGraceDelaySeconds)
+        assertEquals(10, preferences.getDirectBootUsbWipeConfig().graceDelaySeconds)
+
+        preferences.updatePolicy {
+            it.copy(
+                usbConnectWipeEnabled = true,
+                usbWipeGraceDelaySeconds = 300
+            )
+        }
+        assertEquals(300, preferences.getPolicySnapshot().usbWipeGraceDelaySeconds)
+        assertEquals(300, preferences.getDirectBootUsbWipeConfig().graceDelaySeconds)
+
+        preferences.updatePolicy {
+            it.copy(usbWipeGraceDelaySeconds = 95)
+        }
+        assertEquals(95, preferences.getPolicySnapshot().usbWipeGraceDelaySeconds)
+        assertEquals(95, preferences.getDirectBootUsbWipeConfig().graceDelaySeconds)
     }
 
     @Test
@@ -183,7 +222,7 @@ class DmsUsbConnectWipeTest {
         val armedUnlocked = DmsPolicyConfig(
             usbConnectWipeEnabled = true,
             isVaultLocked = false,
-            usbWipeGraceDelaySeconds = 0,
+            usbWipeGraceDelaySeconds = 15,
             usbWipeTrustedPortFilterEnabled = true
         )
 
@@ -203,7 +242,8 @@ class DmsUsbConnectWipeTest {
             isKeyguardLocked = false,
             isVaultSessionActive = true
         )
-        assertEquals(UsbWipeDecision.TRIGGER_IMMEDIATE, screenOffEval.decision)
+        assertEquals(UsbWipeDecision.START_GRACE_DELAY, screenOffEval.decision)
+        assertEquals(15, screenOffEval.graceDelaySeconds)
 
         val simEval = UsbWipePolicyEvaluator.evaluateTrigger(
             config = armedUnlocked.copy(isVaultLocked = true),
@@ -236,7 +276,7 @@ class DmsUsbConnectWipeTest {
                 isVaultLocked = true,
                 usbConnectWipeEnabled = true,
                 usbWipeTarget = UsbWipeTarget.APP_VAULT_ONLY,
-                usbWipeGraceDelaySeconds = 10,
+                usbWipeGraceDelaySeconds = 30,
                 usbWipeTrustedPortFilterEnabled = true
             )
         }
@@ -251,11 +291,11 @@ class DmsUsbConnectWipeTest {
         )
 
         val afterAttach = preferences.getPolicySnapshot()
-        assertEquals(t0 + 10_000L, afterAttach.usbWipePendingDeadlineMillis)
+        assertEquals(t0 + 30_000L, afterAttach.usbWipePendingDeadlineMillis)
         assertNotNull(preferences.peekFallbackUsbWipe())
         assertEquals(1, db.vaultFileDao().getActiveFilesOnce().size)
 
-        val outcome = coordinator.cancelPendingUsbWipeOnOwnerAuth(nowMillis = t0 + 4_000L)
+        val outcome = coordinator.cancelPendingUsbWipeOnOwnerAuth(nowMillis = t0 + 12_000L)
         assertEquals(UsbGraceCancelOutcome.CANCELLED_BY_OWNER, outcome)
         assertNull(preferences.peekFallbackUsbWipe())
         assertEquals(0L, preferences.getPolicySnapshot().usbWipePendingDeadlineMillis)
@@ -266,44 +306,7 @@ class DmsUsbConnectWipeTest {
     }
 
     @Test
-    fun overdueUnlockAfterGraceExpiryExecutesVaultWipeInsteadOfCancelling() = runBlocking {
-        val protectionEngine = ProtectionEngine(context, cryptoEngine, preferences, db.vaultFileDao(), auditEngine)
-        val coordinator = MonitoringCoordinator(
-            context = context,
-            preferences = preferences,
-            riskEngine = riskEngine,
-            policyEngine = policyEngine,
-            protectionEngine = protectionEngine,
-            auditEngine = auditEngine,
-            isVaultSessionActiveProvider = { false },
-            screenInteractiveProvider = { false },
-            keyguardLockedProvider = { true }
-        )
-
-        vaultRepo.createEncryptedNote("Sensitive", "Should erase after 3s grace expiry").getOrThrow()
-        preferences.updatePolicy {
-            it.copy(
-                isVaultLocked = true,
-                usbConnectWipeEnabled = true,
-                usbWipeTarget = UsbWipeTarget.APP_VAULT_ONLY,
-                usbWipeGraceDelaySeconds = 3
-            )
-        }
-
-        val t0 = 1_700_000_000_000L
-        coordinator.handleLiveSignal(
-            SignalEvent(SignalType.USB_DATA_CONNECTED, timestamp = t0, detail = "Forensic host")
-        )
-
-        val outcome = coordinator.cancelPendingUsbWipeOnOwnerAuth(nowMillis = t0 + 5_000L)
-        assertEquals(UsbGraceCancelOutcome.EXPIRED_WIPE_EXECUTED, outcome)
-        assertEquals(0, db.vaultFileDao().getActiveFilesOnce().size)
-        assertEquals(0, db.auditEventDao().observeRecentEvents(50).first().size)
-        assertNull(preferences.peekFallbackUsbWipe())
-    }
-
-    @Test
-    fun zeroSecondVaultOnlyUsbConnectWipePerformsImmediateZeroTraceErasurePreservingPin() = runBlocking {
+    fun overdueUnlockAfterGraceExpiryExecutesZeroTraceVaultWipePreservingPin() = runBlocking {
         val protectionEngine = ProtectionEngine(context, cryptoEngine, preferences, db.vaultFileDao(), auditEngine)
         val coordinator = MonitoringCoordinator(
             context = context,
@@ -318,7 +321,7 @@ class DmsUsbConnectWipeTest {
         )
 
         val pinCred = cryptoEngine.hashPin("482910")
-        vaultRepo.createEncryptedNote("Secret Doc", "Confidential payload").getOrThrow()
+        vaultRepo.createEncryptedNote("Sensitive", "Should erase after 15s grace expiry").getOrThrow()
         preferences.updatePolicy {
             it.copy(
                 pinConfigured = true,
@@ -327,14 +330,17 @@ class DmsUsbConnectWipeTest {
                 isVaultLocked = true,
                 usbConnectWipeEnabled = true,
                 usbWipeTarget = UsbWipeTarget.APP_VAULT_ONLY,
-                usbWipeGraceDelaySeconds = 0
+                usbWipeGraceDelaySeconds = 15
             )
         }
 
+        val t0 = 1_700_000_000_000L
         coordinator.handleLiveSignal(
-            SignalEvent(SignalType.USB_DATA_CONNECTED, detail = "Untrusted USB data host")
+            SignalEvent(SignalType.USB_DATA_CONNECTED, timestamp = t0, detail = "Forensic host")
         )
 
+        val outcome = coordinator.cancelPendingUsbWipeOnOwnerAuth(nowMillis = t0 + 16_000L)
+        assertEquals(UsbGraceCancelOutcome.EXPIRED_WIPE_EXECUTED, outcome)
         assertEquals(0, db.vaultFileDao().getActiveFilesOnce().size)
         assertEquals(0, db.auditEventDao().observeRecentEvents(50).first().size)
         assertNull(preferences.peekFallbackUsbWipe())
@@ -348,14 +354,14 @@ class DmsUsbConnectWipeTest {
     }
 
     @Test
-    fun directBootUsbAttachQueuesFallbackWipeAndDrainsOnNextUnlock() = runBlocking {
+    fun directBootUsbAttachQueuesFallbackWipeWithDoubleDigitGraceAndDrainsOnExpiry() = runBlocking {
         vaultRepo.createEncryptedNote("DirectBoot Secret", "Wipe on wake").getOrThrow()
         preferences.updatePolicy {
             it.copy(
                 isVaultLocked = true,
                 usbConnectWipeEnabled = true,
                 usbWipeTarget = UsbWipeTarget.APP_VAULT_ONLY,
-                usbWipeGraceDelaySeconds = 0,
+                usbWipeGraceDelaySeconds = 15,
                 usbWipeTrustedPortFilterEnabled = true
             )
         }
@@ -375,6 +381,7 @@ class DmsUsbConnectWipeTest {
         assertNotNull(queued)
         assertTrue(queued!!.queuedDuringDirectBootOrBlocked)
         assertEquals(UsbWipeTarget.APP_VAULT_ONLY, queued.target)
+        assertTrue(queued.deadlineMillis - queued.triggerTimestampMillis >= 15_000L)
 
         Shadows.shadowOf(userManager).setUserUnlocked(true)
         val protectionEngine = ProtectionEngine(context, cryptoEngine, preferences, db.vaultFileDao(), auditEngine)
@@ -470,7 +477,7 @@ class DmsUsbConnectWipeTest {
                 isVaultLocked = true,
                 usbConnectWipeEnabled = true,
                 usbWipeTarget = UsbWipeTarget.APP_VAULT_ONLY,
-                usbWipeGraceDelaySeconds = 0
+                usbWipeGraceDelaySeconds = 15
             )
         }
 
@@ -490,7 +497,7 @@ class DmsUsbConnectWipeTest {
                 eventCode = "USB_DATA_CONNECTED",
                 detail = "Queued during sleep",
                 triggerTimestampMillis = 1000L,
-                deadlineMillis = 11_000L,
+                deadlineMillis = 16_000L,
                 target = UsbWipeTarget.APP_VAULT_ONLY,
                 queuedDuringDirectBootOrBlocked = true
             )
