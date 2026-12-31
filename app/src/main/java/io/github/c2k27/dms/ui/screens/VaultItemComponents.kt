@@ -430,17 +430,17 @@ internal fun VaultItemRow(
             }
             Box(
                 modifier = Modifier
-                    .size(42.dp)
-                    .clip(RoundedCornerShape(12.dp))
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(10.dp))
                     .background(DmsSurfaceRecessed)
-                    .border(0.75.dp, DmsHairline, RoundedCornerShape(12.dp)),
+                    .border(0.75.dp, DmsHairline, RoundedCornerShape(10.dp)),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = fileIcon,
                     contentDescription = friendlyTypeLabel(item.mimeType),
                     tint = iconTint,
-                    modifier = Modifier.size(19.dp)
+                    modifier = Modifier.size(18.dp)
                 )
             }
             Spacer(modifier = Modifier.width(12.dp))
@@ -454,9 +454,10 @@ internal fun VaultItemRow(
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = "${friendlyTypeLabel(item.mimeType)} · ${DmsFormatters.formatBytes(item.entity.sizeBytes)}",
-                    color = DmsTextSecondary,
-                    style = MaterialTheme.typography.bodySmall,
+                    text = "${friendlyTypeLabel(item.mimeType).uppercase()} · ${DmsFormatters.formatBytes(item.entity.sizeBytes)}",
+                    color = DmsTextMuted,
+                    fontFamily = IbmPlexMonoFontFamily,
+                    fontSize = 11.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )

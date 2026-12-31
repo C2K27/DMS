@@ -571,7 +571,7 @@ private fun DmsRootApp(
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 if (!isSecondaryScreen) {
-                                    DmsLogoMark(size = 28.dp)
+                                    DmsLogoMark(size = 26.dp)
                                 }
                                 Text(
                                     text = topTitle,
@@ -844,7 +844,7 @@ private fun DmsRootApp(
                 contentAlignment = Alignment.Center
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    DmsLogoMark(size = 64.dp)
+                    DmsLogoMark(size = 56.dp)
                     Spacer(modifier = Modifier.height(16.dp))
                     Text(
                         text = "DMS",

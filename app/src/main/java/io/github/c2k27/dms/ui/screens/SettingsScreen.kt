@@ -556,7 +556,7 @@ fun SettingsScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        DmsLogoMark(size = 44.dp)
+                        DmsLogoMark(size = 40.dp)
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = "DMS",

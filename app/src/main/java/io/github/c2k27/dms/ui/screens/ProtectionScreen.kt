@@ -157,6 +157,11 @@ fun ProtectionScreen(
         ProtectionStatus.LOCKED -> BadgeTone.AMBER
         ProtectionStatus.ATTENTION -> BadgeTone.CRIMSON
     }
+    val postureAccentColor = when (status) {
+        ProtectionStatus.ARMED -> DmsEmerald
+        ProtectionStatus.LOCKED -> DmsAmber
+        ProtectionStatus.ATTENTION -> DmsCrimson
+    }
     val postureTitle = when (status) {
         ProtectionStatus.ARMED -> "Protected"
         ProtectionStatus.LOCKED -> "Vault Locked"
@@ -209,7 +214,7 @@ fun ProtectionScreen(
                     )
                 }
 
-                DmsCard {
+                DmsCard(topAccentColor = postureAccentColor) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -339,9 +344,9 @@ fun ProtectionScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .defaultMinSize(minHeight = 64.dp)
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(RoundedCornerShape(10.dp))
                             .background(DmsCrimsonBg)
-                            .border(0.85.dp, DmsCrimson.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+                            .border(0.75.dp, DmsCrimson.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
                             .combinedClickable(
                                 onClick = {
                                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -962,9 +967,10 @@ private fun ProtectionMetricCell(
         Text(
             text = value,
             color = valueColor,
-            fontFamily = SpaceGroteskFontFamily,
-            fontWeight = FontWeight.Bold,
-            fontSize = 17.sp,
+            fontFamily = IbmPlexMonoFontFamily,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 15.5.sp,
+            style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )

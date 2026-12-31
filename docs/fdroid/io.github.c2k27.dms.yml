@@ -1,0 +1,28 @@
+Categories:
+  - Security
+  - System
+License: Apache-2.0
+AuthorName: C2K27
+SourceCode: https://github.com/C2K27/DMS
+IssueTracker: https://github.com/C2K27/DMS/issues
+Changelog: https://github.com/C2K27/DMS/releases
+Monero: 84mcKLoCHRAjUugKx7Ru5vQFkU671xZYac8qczU6BLtH4HRsp6JgcE5Zri1YEDgyRo2B2ex739BupUsG5jgdbyVdJt8eCVd
+
+AutoName: DMS
+
+RepoType: git
+Repo: https://github.com/C2K27/DMS.git
+
+Builds:
+  - versionName: 1.4.0
+    versionCode: 5
+    commit: v1.4.0
+    subdir: app
+    gradle:
+      - yes
+    prebuild: sed -i '/signingConfig = signingConfigs.getByName("release")/d' build.gradle.kts
+
+AutoUpdateMode: Version
+UpdateCheckMode: Tags
+CurrentVersion: 1.4.0
+CurrentVersionCode: 5

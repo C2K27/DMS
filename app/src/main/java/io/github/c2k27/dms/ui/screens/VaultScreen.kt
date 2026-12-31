@@ -366,8 +366,8 @@ fun VaultScreen(
                             cameraCaptureLauncher.launch(uri)
                         },
                         enabled = !state.isBusy,
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(0.85.dp, DmsBorderSubtle),
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(0.75.dp, DmsBorderSubtle),
                         colors = ButtonDefaults.outlinedButtonColors(
                             containerColor = DmsSurfaceElevated,
                             contentColor = DmsTextPrimary
@@ -388,8 +388,8 @@ fun VaultScreen(
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             onLockVault()
                         },
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(0.85.dp, DmsBorderSubtle),
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(0.75.dp, DmsBorderSubtle),
                         colors = ButtonDefaults.outlinedButtonColors(
                             containerColor = DmsSurfaceElevated,
                             contentColor = DmsTextPrimary
@@ -415,7 +415,7 @@ fun VaultScreen(
                     OutlinedTextField(
                         value = state.vaultSearchQuery,
                         onValueChange = onSearchQueryChange,
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(10.dp),
                         placeholder = {
                             Text(
                                 text = "Search files, folders, or tags",
@@ -591,7 +591,7 @@ fun VaultScreen(
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             DmsLogoMark(
-                                size = 48.dp,
+                                size = 44.dp,
                                 contentDescriptionText = "Empty vault"
                             )
                             Spacer(modifier = Modifier.height(14.dp))

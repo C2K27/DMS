@@ -82,9 +82,10 @@ fun DmsCard(
     activeFocus: Boolean = false,
     borderColor: Color = DmsHairline,
     containerColor: Color = DmsSurface,
+    topAccentColor: Color? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val shape = RoundedCornerShape(16.dp)
+    val shape = RoundedCornerShape(12.dp)
     val resolvedSurface = if (activeFocus && containerColor == DmsSurface) DmsSurfaceFocused else containerColor
     val resolvedBorder = if (activeFocus && borderColor == DmsHairline) DmsBorderSubtle else borderColor
 
@@ -93,10 +94,23 @@ fun DmsCard(
             .fillMaxWidth()
             .clip(shape)
             .background(resolvedSurface)
-            .border(width = 0.85.dp, color = resolvedBorder, shape = shape)
-            .padding(horizontal = 18.dp, vertical = 16.dp),
-        content = content
-    )
+            .border(width = 0.75.dp, color = resolvedBorder, shape = shape)
+    ) {
+        if (topAccentColor != null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(2.dp)
+                    .background(topAccentColor)
+            )
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            content = content
+        )
+    }
 }
 
 @Composable
@@ -130,7 +144,7 @@ fun DmsPrimaryButton(
     Button(
         onClick = onClick,
         enabled = enabled,
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(10.dp),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
         colors = ButtonDefaults.buttonColors(
             containerColor = DmsActionPrimaryBg,
@@ -171,9 +185,9 @@ fun DmsSecondaryButton(
     OutlinedButton(
         onClick = onClick,
         enabled = enabled,
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(10.dp),
         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
-        border = BorderStroke(0.85.dp, if (enabled) borderColor else DmsHairline),
+        border = BorderStroke(0.75.dp, if (enabled) borderColor else DmsHairline),
         colors = ButtonDefaults.outlinedButtonColors(
             containerColor = DmsSurfaceElevated,
             contentColor = accentTextColor,
@@ -212,7 +226,7 @@ fun DmsDestructiveButton(
         Button(
             onClick = onClick,
             enabled = enabled,
-            shape = RoundedCornerShape(12.dp),
+            shape = RoundedCornerShape(10.dp),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
             colors = ButtonDefaults.buttonColors(
                 containerColor = DmsCrimson,
@@ -240,9 +254,9 @@ fun DmsDestructiveButton(
         OutlinedButton(
             onClick = onClick,
             enabled = enabled,
-            shape = RoundedCornerShape(12.dp),
+            shape = RoundedCornerShape(10.dp),
             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
-            border = BorderStroke(0.85.dp, if (enabled) DmsCrimson.copy(alpha = 0.42f) else DmsHairline),
+            border = BorderStroke(0.75.dp, if (enabled) DmsCrimson.copy(alpha = 0.42f) else DmsHairline),
             colors = ButtonDefaults.outlinedButtonColors(
                 containerColor = DmsCrimsonBg,
                 contentColor = DmsCrimson,
@@ -279,18 +293,19 @@ fun StatusBadge(
         BadgeTone.CRIMSON -> DmsCrimson to DmsCrimsonBg
         BadgeTone.NEUTRAL -> DmsTextSecondary to DmsSlateBg
     }
+    val shape = RoundedCornerShape(6.dp)
     Row(
         modifier = modifier
-            .clip(RoundedCornerShape(999.dp))
+            .clip(shape)
             .background(bg)
-            .border(0.75.dp, fg.copy(alpha = 0.30f), RoundedCornerShape(999.dp))
-            .padding(horizontal = 10.dp, vertical = 4.dp),
+            .border(0.75.dp, fg.copy(alpha = 0.30f), shape)
+            .padding(horizontal = 8.dp, vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
+        horizontalArrangement = Arrangement.spacedBy(5.dp)
     ) {
         Box(
             modifier = Modifier
-                .size(6.dp)
+                .size(5.dp)
                 .clip(CircleShape)
                 .background(fg)
         )
@@ -299,8 +314,8 @@ fun StatusBadge(
             color = fg,
             fontFamily = IbmPlexMonoFontFamily,
             fontWeight = FontWeight.Medium,
-            fontSize = 10.5.sp,
-            letterSpacing = 0.6.sp,
+            fontSize = 10.sp,
+            letterSpacing = 0.7.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -354,22 +369,13 @@ fun DmsSectionTitleRow(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.weight(1f)
         ) {
-            Box(
-                modifier = Modifier
-                    .size(28.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(DmsSurface)
-                    .border(0.75.dp, DmsHairline, RoundedCornerShape(8.dp)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = iconTint,
-                    modifier = Modifier.size(15.dp)
-                )
-            }
-            Spacer(modifier = Modifier.width(10.dp))
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = iconTint,
+                modifier = Modifier.size(17.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleMedium,
@@ -579,7 +585,7 @@ fun DmsChip(
     testTag: String,
     modifier: Modifier = Modifier
 ) {
-    val shape = RoundedCornerShape(999.dp)
+    val shape = RoundedCornerShape(8.dp)
     Surface(
         onClick = onClick,
         shape = shape,
@@ -594,7 +600,7 @@ fun DmsChip(
             .testTag(testTag)
     ) {
         Box(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
             contentAlignment = Alignment.Center
         ) {
             Text(

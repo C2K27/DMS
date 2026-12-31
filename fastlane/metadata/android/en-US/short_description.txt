@@ -1,1 +1,1 @@
-Offline encrypted vault, metadata scrubber, and local security monitor.
+Offline encrypted vault, Dead Man's Switch, and local USB security monitor.

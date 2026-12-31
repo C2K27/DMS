@@ -11,6 +11,9 @@
   <a href="https://github.com/C2K27/DMS/releases/latest/download/DMS.apk.sha256">
     <img src="https://img.shields.io/badge/Verify-SHA--256-1E88E5?style=for-the-badge&logo=gnuprivacyguard&logoColor=white" alt="Verify SHA-256 Checksum" />
   </a>
+  <a href="https://f-droid.org/packages/io.github.c2k27.dms/">
+    <img src="https://img.shields.io/badge/F--Droid-io.github.c2k27.dms-1976D2?style=for-the-badge&logo=f-droid&logoColor=white" alt="Get it on F-Droid" />
+  </a>
   <a href="https://github.com/C2K27/DMS/releases/latest">
     <img src="https://img.shields.io/badge/GitHub-Latest_Release-24292E?style=for-the-badge&logo=github&logoColor=white" alt="Latest GitHub Release" />
   </a>

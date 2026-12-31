@@ -1,0 +1,5 @@
+- Batch Photo Picker and multi-document import with multi-select bulk Move, Tag, and Delete
+- Stockable, isolated Decoy Vault for Duress PIN anti-coercion
+- Passive unlock check-in and offline pre-erase reminder notifications
+- Double-digit USB-Connect Wipe grace delay presets (15s, 30s, 60s, 5m, or custom >= 10s)
+- Refreshed matte architectural UI, restored original vector ghost emblem, and F-Droid FOSS packaging

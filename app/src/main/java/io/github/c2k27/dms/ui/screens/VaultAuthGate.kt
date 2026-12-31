@@ -115,12 +115,12 @@ internal fun VaultAuthGate(
                         .testTag("vault_lock_logo_stealth_target"),
                     contentAlignment = Alignment.Center
                 ) {
-                    DmsLogoMark(size = 56.dp)
+                    DmsLogoMark(size = 52.dp)
                 }
 
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "OFFLINE VAULT · ZERO CLOUD",
+                    text = "AES-256-GCM · OFFLINE",
                     style = MaterialTheme.typography.labelSmall,
                     color = DmsTextMuted
                 )
@@ -133,12 +133,12 @@ internal fun VaultAuthGate(
                 Text(
                     text = if (state.policy.pinConfigured) {
                         if (state.vaultFileCount == 0) {
-                            "Your files stay encrypted and offline on this phone."
+                            "Encrypted locally on this device."
                         } else {
-                            "${state.vaultFileCount} private item(s) locked on this phone."
+                            "${state.vaultFileCount} private item(s) encrypted on this device."
                         }
                     } else {
-                        "Choose a 4 to 16 digit PIN to lock your private files. Everything stays offline on this phone with no accounts."
+                        "Choose a 4 to 16 digit PIN to lock your private files. Everything stays offline on this device."
                     },
                     color = DmsTextSecondary,
                     style = MaterialTheme.typography.bodyMedium,
@@ -196,7 +196,7 @@ internal fun VaultAuthGate(
                         }
                     },
                     enabled = !lockoutActive && !state.isBusy,
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(10.dp),
                     label = {
                         Text(
                             if (state.policy.pinConfigured) "Enter PIN" else "Choose a PIN (4 to 16 digits)",
@@ -222,7 +222,7 @@ internal fun VaultAuthGate(
                                 localError = null
                             }
                         },
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(10.dp),
                         label = { Text("Confirm PIN", style = MaterialTheme.typography.bodySmall) },
                         singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),

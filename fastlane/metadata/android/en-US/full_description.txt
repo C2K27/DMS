@@ -1,18 +1,18 @@
-DMS is a 100% offline, open-source Android security application combining a hardware-backed encrypted vault, in-app RAM-only photo, PDF, and encrypted note viewers, zero-gallery direct camera capture, Share-to-DMS encrypted import, BadUSB / spoofed USB HID defense, Duress PIN protection, and local threat monitoring.
+DMS is a 100% offline, open-source Android privacy vault and Dead Man's Switch built without internet permission, accounts, analytics, or proprietary services.
 
 Key capabilities:
-- Encrypted Vault: Protects copies of photos, videos, PDFs, documents, notes, and files using per-file AES-256-GCM keys wrapped by AndroidKeyStore (StrongBox/TEE when available) with BiometricPrompt and salted PBKDF2 PIN authentication.
-- RAM-Only Photo, PDF & Note Viewers: View encrypted photos, render encrypted PDFs via an immediately unlinked private file descriptor (zero external viewer handoff), and create or edit encrypted notes strictly inside DMS. Plaintext buffers and bitmaps are recycled and zeroed automatically on close, lock, or backgrounding.
-- Zero-Gallery Direct Vault Camera & Share-to-DMS Import: Capture full-resolution photos directly into private cache, strip EXIF/GPS, seal into AES-256-GCM, and shred the temp file, never touching DCIM/Gallery and requiring zero CAMERA runtime permission. Share files or text from any app into a locked-safe volatile import queue.
-- BadUSB / Rubber Ducky & Spoofed HID Guard: Inspects attached USB interface classes to catch composite Audio+HID keyboard spoofs (e.g., Rubber Ducky disguised as USB-C headphones), untrusted external hardware keyboards, and superhuman hardware keystroke injection bursts inside DMS, while ignoring ordinary wall chargers, audio-only headphones, and user-allowlisted keyboards.
-- Split App-Switcher & Screenshot Privacy: Independent toggles for Hide in App Switcher (Android 13+ native Recents blanking + Android 8.0-16 OLED focus-loss privacy curtain) and Block Screenshots (FLAG_SECURE).
-- Duress PIN & Brute-Force Lockout Backoff: Optional secondary Duress PIN defaulting to a plausible empty decoy vault, or opt-in confirmed silent cryptographic erasure, plus persisted exponential PIN lockout delays (30s, 2m, 10m).
-- Offline Signal Monitoring, Quick Settings Tile & Portable .dmsvault Backups: Evaluates airplane mode duration, USB data connections, ADB changes, and unexpected restarts locally; includes one-tap Level 1 Quick Settings lockdown, Simulation Mode, and AES-256-GCM .dmsvault backups with 24-word/hex recovery keys.
+- Hardware-Backed Encrypted Vault: Protects copies of photos, videos, PDFs, documents, and encrypted notes using per-file AES-256-GCM keys wrapped by AndroidKeyStore (StrongBox/TEE when available), with salted PBKDF2 PIN and optional biometric unlock.
+- Batch Import & Bulk Actions: Import multiple photos via the zero-permission Android Photo Picker or batch-select documents, strip EXIF/GPS and PNG metadata automatically, and organize items with folders, tags, search, and multi-select bulk Move, Tag, and Delete.
+- RAM-Only In-App Viewers & Private Camera: Inspect encrypted photos, PDFs, and notes strictly inside DMS without external viewer handoff, and capture photos directly into the vault without touching DCIM/Gallery or requesting CAMERA permission.
+- Dead Man's Switch Timers: Automatic inactivity lock and opt-in inactivity cryptographic erasure with passive unlock check-in and configurable offline pre-erase warning reminders.
+- Anti-Coercion & Stockable Decoy Vault: Optional secondary Duress PIN supporting a realistic, independently encrypted Decoy Vault (stockable with decoy notes, folders, and files) or confirmed silent erasure, plus lock-screen stealth gestures and brute-force PIN lockout backoff.
+- USB, BadUSB & USB-Connect Wipe Defenses: Inspects attached USB devices for untrusted hardware keyboards and composite HID spoofs, monitors ADB and USB data states, and provides opt-in USB-Connect Wipe with double-digit grace delay presets (15s, 30s, 60s, 5m, or custom >= 10s), Trusted Port Filter, and Direct Boot fallback queue.
+- Portable Offline Backups: Export encrypted .dmsvault backup archives with 24-word/hex recovery keys and built-in non-destructive backup integrity and restore health checks.
+- Screen & Switcher Privacy: Independent controls for blocking screenshots (FLAG_SECURE) and hiding previews in Recent Apps.
 
-Privacy & compliance:
-- Zero internet permission, zero camera permission, zero accounts, zero analytics, and zero proprietary Google Play Services or Firebase SDKs.
+Privacy & FOSS guarantees:
+- Zero INTERNET permission, zero CAMERA permission, zero accounts, zero trackers, and zero Google Play Services or Firebase SDKs.
 - Local encrypted audit logs store generic event codes and UTC timestamps only.
-- Optional Device Admin / Device Owner controls are strictly separated from standard vault erasure.
 
 Voluntary support:
-DMS is free, open-source software with no ads, no paywalls, and no intrusive donation prompts. Optional Monero support is available inside Settings -> About DMS.
+DMS is free, open-source software (Apache-2.0) with no ads or paywalls. Optional Monero (XMR) donations are supported via F-Droid and Settings -> About DMS.
