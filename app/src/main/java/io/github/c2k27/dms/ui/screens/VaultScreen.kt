@@ -4,14 +4,21 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -74,10 +81,12 @@ import io.github.c2k27.dms.ui.components.DmsLogoMark
 import io.github.c2k27.dms.ui.components.DmsNoticeBanner
 import io.github.c2k27.dms.ui.components.DmsPrimaryButton
 import io.github.c2k27.dms.ui.components.DmsSecondaryButton
+import io.github.c2k27.dms.ui.components.SpatialEntrance
 import io.github.c2k27.dms.ui.components.StatusBadge
 import io.github.c2k27.dms.ui.components.dmsTextFieldColors
-import io.github.c2k27.dms.ui.theme.DmsBorderSubtle
+import io.github.c2k27.dms.ui.components.spatialPressScale
 import io.github.c2k27.dms.ui.theme.DmsCrimson
+import io.github.c2k27.dms.ui.theme.DmsDialogSurface
 import io.github.c2k27.dms.ui.theme.DmsEmerald
 import io.github.c2k27.dms.ui.theme.DmsHairline
 import io.github.c2k27.dms.ui.theme.DmsSurfaceElevated
@@ -119,47 +128,58 @@ fun VaultScreen(
     onDismissQuickSetup: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    if (!state.sessionActive) {
-        VaultAuthGate(
-            state = state,
-            onConfigurePin = onConfigurePin,
-            onUnlockWithPin = onUnlockWithPin,
-            onRequestBiometricUnlock = onRequestBiometricUnlock,
-            onStealthDuressLogoTriggered = onStealthDuressLogoTriggered,
-            onTryCompleteShakeSecondGate = onTryCompleteShakeSecondGate,
-            modifier = modifier
-        )
-        return
+    val surfaceKey = when {
+        !state.sessionActive -> 0
+        state.activeViewer is ActiveVaultViewer.PhotoViewer -> 1
+        state.activeViewer is ActiveVaultViewer.NoteViewerEditor -> 2
+        state.activeViewer is ActiveVaultViewer.PdfViewer -> 3
+        else -> 4
     }
 
-    when (val viewer = state.activeViewer) {
-        is ActiveVaultViewer.PhotoViewer -> {
-            VaultPhotoViewerOverlay(
-                viewer = viewer,
-                onClose = onCloseViewer,
-                modifier = modifier
-            )
-            return
+    if (surfaceKey != 4) {
+        AnimatedContent(
+            targetState = surfaceKey,
+            transitionSpec = {
+                (fadeIn(tween(240, easing = FastOutSlowInEasing)) +
+                    scaleIn(animationSpec = tween(280, easing = FastOutSlowInEasing), initialScale = 0.965f)) togetherWith
+                    (fadeOut(tween(170, easing = FastOutSlowInEasing)) +
+                        scaleOut(animationSpec = tween(200, easing = FastOutSlowInEasing), targetScale = 1.025f))
+            },
+            label = "vault_surface_transition",
+            modifier = modifier
+        ) { target ->
+            when (target) {
+                0 -> VaultAuthGate(
+                    state = state,
+                    onConfigurePin = onConfigurePin,
+                    onUnlockWithPin = onUnlockWithPin,
+                    onRequestBiometricUnlock = onRequestBiometricUnlock,
+                    onStealthDuressLogoTriggered = onStealthDuressLogoTriggered,
+                    onTryCompleteShakeSecondGate = onTryCompleteShakeSecondGate
+                )
+                1 -> (state.activeViewer as? ActiveVaultViewer.PhotoViewer)?.let { viewer ->
+                    VaultPhotoViewerOverlay(
+                        viewer = viewer,
+                        onClose = onCloseViewer
+                    )
+                }
+                2 -> (state.activeViewer as? ActiveVaultViewer.NoteViewerEditor)?.let { viewer ->
+                    VaultNoteEditorOverlay(
+                        editor = viewer,
+                        isBusy = state.isBusy,
+                        onSave = onSaveNote,
+                        onClose = onCloseViewer
+                    )
+                }
+                3 -> (state.activeViewer as? ActiveVaultViewer.PdfViewer)?.let { viewer ->
+                    VaultPdfViewerOverlay(
+                        viewer = viewer,
+                        onClose = onCloseViewer
+                    )
+                }
+            }
         }
-        is ActiveVaultViewer.NoteViewerEditor -> {
-            VaultNoteEditorOverlay(
-                editor = viewer,
-                isBusy = state.isBusy,
-                onSave = onSaveNote,
-                onClose = onCloseViewer,
-                modifier = modifier
-            )
-            return
-        }
-        is ActiveVaultViewer.PdfViewer -> {
-            VaultPdfViewerOverlay(
-                viewer = viewer,
-                onClose = onCloseViewer,
-                modifier = modifier
-            )
-            return
-        }
-        ActiveVaultViewer.Closed -> Unit
+        return
     }
 
     val haptic = LocalHapticFeedback.current
@@ -258,9 +278,13 @@ fun VaultScreen(
         !state.isDecoySession &&
         !(pinDone && hasItemDone && backupStepDone)
 
+    SpatialEntrance(
+        offsetYDp = 12f,
+        modifier = modifier.fillMaxSize()
+    ) {
     LazyColumn(
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 20.dp),
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
         if (state.pendingSharedItems.isNotEmpty()) {
@@ -359,6 +383,7 @@ fun VaultScreen(
                         testTag = "vault_new_note_button",
                         modifier = Modifier.weight(1f)
                     )
+                    val cameraInteraction = remember { MutableInteractionSource() }
                     OutlinedButton(
                         onClick = {
                             val (file, uri) = onPrepareCameraCapture()
@@ -366,15 +391,17 @@ fun VaultScreen(
                             cameraCaptureLauncher.launch(uri)
                         },
                         enabled = !state.isBusy,
-                        shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(0.75.dp, DmsBorderSubtle),
+                        interactionSource = cameraInteraction,
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(0.9.dp, DmsHairline),
                         colors = ButtonDefaults.outlinedButtonColors(
-                            containerColor = DmsSurfaceElevated,
+                            containerColor = DmsSurfaceElevated.copy(alpha = 0.68f),
                             contentColor = DmsTextPrimary
                         ),
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
                         modifier = Modifier
                             .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                            .spatialPressScale(cameraInteraction)
                             .testTag("vault_camera_button")
                     ) {
                         Icon(
@@ -383,20 +410,23 @@ fun VaultScreen(
                             modifier = Modifier.size(18.dp)
                         )
                     }
+                    val lockInteraction = remember { MutableInteractionSource() }
                     OutlinedButton(
                         onClick = {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             onLockVault()
                         },
-                        shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(0.75.dp, DmsBorderSubtle),
+                        interactionSource = lockInteraction,
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(0.9.dp, DmsHairline),
                         colors = ButtonDefaults.outlinedButtonColors(
-                            containerColor = DmsSurfaceElevated,
+                            containerColor = DmsSurfaceElevated.copy(alpha = 0.68f),
                             contentColor = DmsTextPrimary
                         ),
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
                         modifier = Modifier
                             .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                            .spatialPressScale(lockInteraction)
                             .testTag("vault_lock_now_button")
                     ) {
                         Icon(
@@ -675,12 +705,13 @@ fun VaultScreen(
             }
         }
     }
+    }
 
     itemToErase?.let { target ->
         AlertDialog(
             onDismissRequest = { itemToErase = null },
-            containerColor = DmsSurfaceElevated,
-            shape = RoundedCornerShape(16.dp),
+            containerColor = DmsDialogSurface,
+            shape = RoundedCornerShape(18.dp),
             title = {
                 Text(
                     text = "Delete File Permanently?",
@@ -722,8 +753,8 @@ fun VaultScreen(
     if (showEraseAllDialog) {
         AlertDialog(
             onDismissRequest = { showEraseAllDialog = false },
-            containerColor = DmsSurfaceElevated,
-            shape = RoundedCornerShape(16.dp),
+            containerColor = DmsDialogSurface,
+            shape = RoundedCornerShape(18.dp),
             title = {
                 Text(
                     text = "Erase All Vault Files?",

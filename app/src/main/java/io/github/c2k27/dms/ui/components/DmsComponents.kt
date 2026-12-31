@@ -1,9 +1,21 @@
 package io.github.c2k27.dms.ui.components
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.EaseInOutSine
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,10 +48,14 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextFieldColors
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -50,12 +66,12 @@ import io.github.c2k27.dms.ui.theme.DmsActionPrimaryBg
 import io.github.c2k27.dms.ui.theme.DmsActionPrimaryFg
 import io.github.c2k27.dms.ui.theme.DmsAmber
 import io.github.c2k27.dms.ui.theme.DmsAmberBg
-import io.github.c2k27.dms.ui.theme.DmsBorder
 import io.github.c2k27.dms.ui.theme.DmsBorderSubtle
 import io.github.c2k27.dms.ui.theme.DmsCrimson
 import io.github.c2k27.dms.ui.theme.DmsCrimsonBg
 import io.github.c2k27.dms.ui.theme.DmsEmerald
 import io.github.c2k27.dms.ui.theme.DmsEmeraldBg
+import io.github.c2k27.dms.ui.theme.DmsGlassRimBright
 import io.github.c2k27.dms.ui.theme.DmsHairline
 import io.github.c2k27.dms.ui.theme.DmsPureBlack
 import io.github.c2k27.dms.ui.theme.DmsSlateBg
@@ -85,23 +101,52 @@ fun DmsCard(
     topAccentColor: Color? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val shape = RoundedCornerShape(12.dp)
-    val resolvedSurface = if (activeFocus && containerColor == DmsSurface) DmsSurfaceFocused else containerColor
-    val resolvedBorder = if (activeFocus && borderColor == DmsHairline) DmsBorderSubtle else borderColor
+    val shape = RoundedCornerShape(16.dp)
+    val targetSurface = if (activeFocus && containerColor == DmsSurface) DmsSurfaceFocused else containerColor
+    val animatedSurface by animateColorAsState(
+        targetValue = targetSurface,
+        animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
+        label = "dms_card_surface"
+    )
+    val animatedElevation by animateDpAsState(
+        targetValue = if (activeFocus) 14.dp else 7.dp,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMediumLow
+        ),
+        label = "dms_card_elevation"
+    )
+    val resolvedRim = when {
+        borderColor != DmsHairline -> borderColor
+        activeFocus -> DmsGlassRimBright
+        else -> null
+    }
 
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(shape)
-            .background(resolvedSurface)
-            .border(width = 0.75.dp, color = resolvedBorder, shape = shape)
+            .spatialGlass(
+                shape = shape,
+                containerColor = animatedSurface,
+                rimColor = resolvedRim,
+                elevation = animatedElevation,
+                borderWidth = if (activeFocus) 1.dp else 0.85.dp
+            )
     ) {
         if (topAccentColor != null) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(2.dp)
-                    .background(topAccentColor)
+                    .background(
+                        Brush.horizontalGradient(
+                            colors = listOf(
+                                topAccentColor.copy(alpha = 0.25f),
+                                topAccentColor.copy(alpha = 0.95f),
+                                topAccentColor.copy(alpha = 0.25f)
+                            )
+                        )
+                    )
             )
         }
         Column(
@@ -118,15 +163,15 @@ fun dmsTextFieldColors(
     focusedBorderColor: Color = DmsActionPrimaryBg
 ): TextFieldColors = OutlinedTextFieldDefaults.colors(
     focusedBorderColor = focusedBorderColor,
-    unfocusedBorderColor = DmsBorderSubtle,
-    disabledBorderColor = DmsHairline,
-    focusedContainerColor = DmsSurfaceRecessed,
-    unfocusedContainerColor = DmsSurfaceRecessed,
-    disabledContainerColor = DmsSurfaceRecessed.copy(alpha = 0.6f),
+    unfocusedBorderColor = DmsHairline,
+    disabledBorderColor = DmsHairline.copy(alpha = 0.5f),
+    focusedContainerColor = DmsSurfaceRecessed.copy(alpha = 0.82f),
+    unfocusedContainerColor = DmsSurfaceRecessed.copy(alpha = 0.65f),
+    disabledContainerColor = DmsSurfaceRecessed.copy(alpha = 0.45f),
     focusedTextColor = DmsTextPrimary,
     unfocusedTextColor = DmsTextPrimary,
     disabledTextColor = DmsTextMuted,
-    focusedLabelColor = DmsTextSecondary,
+    focusedLabelColor = DmsTextPrimary,
     unfocusedLabelColor = DmsTextMuted,
     cursorColor = focusedBorderColor
 )
@@ -140,20 +185,28 @@ fun DmsPrimaryButton(
     enabled: Boolean = true,
     testTag: String? = null
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
     val taggedModifier = if (testTag != null) modifier.testTag(testTag) else modifier
     Button(
         onClick = onClick,
         enabled = enabled,
-        shape = RoundedCornerShape(10.dp),
+        interactionSource = interactionSource,
+        shape = RoundedCornerShape(12.dp),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
         colors = ButtonDefaults.buttonColors(
             containerColor = DmsActionPrimaryBg,
             contentColor = DmsActionPrimaryFg,
-            disabledContainerColor = DmsSurfaceElevated,
+            disabledContainerColor = DmsSurfaceElevated.copy(alpha = 0.65f),
             disabledContentColor = DmsTextMuted
         ),
-        elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
-        modifier = taggedModifier.defaultMinSize(minHeight = 48.dp)
+        elevation = ButtonDefaults.buttonElevation(
+            defaultElevation = 4.dp,
+            pressedElevation = 1.dp,
+            disabledElevation = 0.dp
+        ),
+        modifier = taggedModifier
+            .defaultMinSize(minHeight = 48.dp)
+            .spatialPressScale(interactionSource)
     ) {
         if (icon != null) {
             Icon(icon, contentDescription = null, modifier = Modifier.size(17.dp))
@@ -178,23 +231,27 @@ fun DmsSecondaryButton(
     icon: ImageVector? = null,
     enabled: Boolean = true,
     accentTextColor: Color = DmsTextPrimary,
-    borderColor: Color = DmsBorderSubtle,
+    borderColor: Color = DmsHairline,
     testTag: String? = null
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
     val taggedModifier = if (testTag != null) modifier.testTag(testTag) else modifier
     OutlinedButton(
         onClick = onClick,
         enabled = enabled,
-        shape = RoundedCornerShape(10.dp),
+        interactionSource = interactionSource,
+        shape = RoundedCornerShape(12.dp),
         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
-        border = BorderStroke(0.75.dp, if (enabled) borderColor else DmsHairline),
+        border = BorderStroke(0.9.dp, if (enabled) borderColor else DmsHairline.copy(alpha = 0.5f)),
         colors = ButtonDefaults.outlinedButtonColors(
-            containerColor = DmsSurfaceElevated,
+            containerColor = DmsSurfaceElevated.copy(alpha = 0.68f),
             contentColor = accentTextColor,
-            disabledContainerColor = DmsSurface,
+            disabledContainerColor = DmsSurface.copy(alpha = 0.45f),
             disabledContentColor = DmsTextMuted
         ),
-        modifier = taggedModifier.defaultMinSize(minHeight = 48.dp)
+        modifier = taggedModifier
+            .defaultMinSize(minHeight = 48.dp)
+            .spatialPressScale(interactionSource)
     ) {
         if (icon != null) {
             Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -221,21 +278,29 @@ fun DmsDestructiveButton(
     filled: Boolean = false,
     testTag: String? = null
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
     val taggedModifier = if (testTag != null) modifier.testTag(testTag) else modifier
     if (filled) {
         Button(
             onClick = onClick,
             enabled = enabled,
-            shape = RoundedCornerShape(10.dp),
+            interactionSource = interactionSource,
+            shape = RoundedCornerShape(12.dp),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
             colors = ButtonDefaults.buttonColors(
                 containerColor = DmsCrimson,
                 contentColor = DmsTextPrimary,
-                disabledContainerColor = DmsSurfaceElevated,
+                disabledContainerColor = DmsSurfaceElevated.copy(alpha = 0.6f),
                 disabledContentColor = DmsTextMuted
             ),
-            elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
-            modifier = taggedModifier.defaultMinSize(minHeight = 48.dp)
+            elevation = ButtonDefaults.buttonElevation(
+                defaultElevation = 4.dp,
+                pressedElevation = 1.dp,
+                disabledElevation = 0.dp
+            ),
+            modifier = taggedModifier
+                .defaultMinSize(minHeight = 48.dp)
+                .spatialPressScale(interactionSource)
         ) {
             if (icon != null) {
                 Icon(icon, contentDescription = null, modifier = Modifier.size(17.dp))
@@ -254,16 +319,19 @@ fun DmsDestructiveButton(
         OutlinedButton(
             onClick = onClick,
             enabled = enabled,
-            shape = RoundedCornerShape(10.dp),
+            interactionSource = interactionSource,
+            shape = RoundedCornerShape(12.dp),
             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
-            border = BorderStroke(0.75.dp, if (enabled) DmsCrimson.copy(alpha = 0.42f) else DmsHairline),
+            border = BorderStroke(0.9.dp, if (enabled) DmsCrimson.copy(alpha = 0.45f) else DmsHairline),
             colors = ButtonDefaults.outlinedButtonColors(
                 containerColor = DmsCrimsonBg,
                 contentColor = DmsCrimson,
-                disabledContainerColor = DmsSurface,
+                disabledContainerColor = DmsSurface.copy(alpha = 0.45f),
                 disabledContentColor = DmsTextMuted
             ),
-            modifier = taggedModifier.defaultMinSize(minHeight = 48.dp)
+            modifier = taggedModifier
+                .defaultMinSize(minHeight = 48.dp)
+                .spatialPressScale(interactionSource)
         ) {
             if (icon != null) {
                 Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -293,25 +361,54 @@ fun StatusBadge(
         BadgeTone.CRIMSON -> DmsCrimson to DmsCrimsonBg
         BadgeTone.NEUTRAL -> DmsTextSecondary to DmsSlateBg
     }
-    val shape = RoundedCornerShape(6.dp)
+    val animatedFg by animateColorAsState(
+        targetValue = fg,
+        animationSpec = tween(durationMillis = 280),
+        label = "badge_fg"
+    )
+    val animatedBg by animateColorAsState(
+        targetValue = bg,
+        animationSpec = tween(durationMillis = 280),
+        label = "badge_bg"
+    )
+
+    val shouldPulse = tone == BadgeTone.EMERALD || tone == BadgeTone.CRIMSON
+    val pulseAlpha = if (shouldPulse) {
+        val pulse = rememberInfiniteTransition(label = "status_dot_pulse")
+        val value by pulse.animateFloat(
+            initialValue = 0.55f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1600, easing = EaseInOutSine),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "status_dot_alpha"
+        )
+        value
+    } else {
+        1f
+    }
+
+    val shape = RoundedCornerShape(8.dp)
     Row(
         modifier = modifier
             .clip(shape)
-            .background(bg)
-            .border(0.75.dp, fg.copy(alpha = 0.30f), shape)
-            .padding(horizontal = 8.dp, vertical = 3.dp),
+            .background(animatedBg)
+            .border(0.85.dp, animatedFg.copy(alpha = 0.36f), shape)
+            .padding(horizontal = 9.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp)
     ) {
         Box(
             modifier = Modifier
-                .size(5.dp)
+                .size(5.5.dp)
+                .graphicsLayer { alpha = pulseAlpha }
                 .clip(CircleShape)
-                .background(fg)
+                .background(animatedFg)
         )
         Text(
             text = text,
-            color = fg,
+            color = animatedFg,
             fontFamily = IbmPlexMonoFontFamily,
             fontWeight = FontWeight.Medium,
             fontSize = 10.sp,
@@ -495,19 +592,24 @@ fun DmsNoticeBanner(
         BadgeTone.CRIMSON -> DmsCrimson to DmsCrimsonBg
         BadgeTone.NEUTRAL -> DmsTextSecondary to DmsSurface
     }
+    val shape = RoundedCornerShape(14.dp)
     Row(
         modifier = modifier
             .fillMaxWidth()
             .height(IntrinsicSize.Min)
-            .clip(RoundedCornerShape(12.dp))
-            .background(bg)
-            .border(0.75.dp, accent.copy(alpha = 0.24f), RoundedCornerShape(12.dp))
+            .spatialGlass(
+                shape = shape,
+                containerColor = bg,
+                rimColor = accent,
+                elevation = 6.dp,
+                borderWidth = 0.85.dp
+            )
     ) {
         Box(
             modifier = Modifier
-                .width(2.5.dp)
+                .width(3.dp)
                 .fillMaxHeight()
-                .background(accent.copy(alpha = 0.85f))
+                .background(accent.copy(alpha = 0.90f))
         )
         Row(
             modifier = Modifier
@@ -533,7 +635,7 @@ fun DmsNoticeBanner(
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = body,
-                    color = DmsTextPrimary.copy(alpha = 0.90f),
+                    color = DmsTextPrimary.copy(alpha = 0.92f),
                     style = MaterialTheme.typography.bodySmall
                 )
             }
@@ -585,18 +687,33 @@ fun DmsChip(
     testTag: String,
     modifier: Modifier = Modifier
 ) {
-    val shape = RoundedCornerShape(8.dp)
+    val interactionSource = remember { MutableInteractionSource() }
+    val shape = RoundedCornerShape(10.dp)
+    val animatedBg by animateColorAsState(
+        targetValue = if (selected) DmsActionPrimaryBg else DmsSurfaceRecessed.copy(alpha = 0.72f),
+        animationSpec = tween(durationMillis = 200),
+        label = "chip_bg"
+    )
+    val animatedBorder by animateColorAsState(
+        targetValue = if (selected) DmsActionPrimaryBg else DmsHairline,
+        animationSpec = tween(durationMillis = 200),
+        label = "chip_border"
+    )
+    val animatedText by animateColorAsState(
+        targetValue = if (selected) DmsActionPrimaryFg else DmsTextSecondary,
+        animationSpec = tween(durationMillis = 200),
+        label = "chip_text"
+    )
+
     Surface(
         onClick = onClick,
+        interactionSource = interactionSource,
         shape = shape,
-        color = if (selected) DmsActionPrimaryBg else DmsSurfaceRecessed,
-        border = if (selected) {
-            BorderStroke(1.dp, DmsActionPrimaryBg)
-        } else {
-            BorderStroke(0.75.dp, DmsBorderSubtle)
-        },
+        color = animatedBg,
+        border = BorderStroke(if (selected) 1.dp else 0.85.dp, animatedBorder),
         modifier = modifier
             .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+            .spatialPressScale(interactionSource, pressedScale = 0.96f)
             .testTag(testTag)
     ) {
         Box(
@@ -605,7 +722,7 @@ fun DmsChip(
         ) {
             Text(
                 text = label,
-                color = if (selected) DmsActionPrimaryFg else DmsTextSecondary,
+                color = animatedText,
                 fontFamily = IbmPlexMonoFontFamily,
                 fontSize = 11.5.sp,
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal

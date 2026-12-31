@@ -4,7 +4,9 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -13,6 +15,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -90,9 +93,12 @@ import io.github.c2k27.dms.ui.components.DmsToggleRow
 import io.github.c2k27.dms.ui.components.StatusBadge
 import io.github.c2k27.dms.ui.components.UsbConnectWipeSection
 import io.github.c2k27.dms.ui.components.dmsTextFieldColors
+import io.github.c2k27.dms.ui.components.spatialGlass
+import io.github.c2k27.dms.ui.components.spatialPressScale
 import io.github.c2k27.dms.ui.theme.DmsAmber
 import io.github.c2k27.dms.ui.theme.DmsBorderSubtle
 import io.github.c2k27.dms.ui.theme.DmsCrimson
+import io.github.c2k27.dms.ui.theme.DmsDialogSurface
 import io.github.c2k27.dms.ui.theme.DmsEmerald
 import io.github.c2k27.dms.ui.theme.DmsHairline
 import io.github.c2k27.dms.ui.theme.DmsSurfaceElevated
@@ -604,9 +610,11 @@ fun SettingsScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(top = 12.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(DmsSurfaceRecessed)
-                                .border(0.75.dp, DmsHairline, RoundedCornerShape(12.dp))
+                                .spatialGlass(
+                                    shape = RoundedCornerShape(14.dp),
+                                    containerColor = DmsSurfaceRecessed,
+                                    elevation = 6.dp
+                                )
                                 .padding(16.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -666,8 +674,8 @@ fun SettingsScreen(
     if (showChangePinDialog) {
         AlertDialog(
             onDismissRequest = { showChangePinDialog = false },
-            containerColor = DmsSurfaceElevated,
-            shape = RoundedCornerShape(16.dp),
+            containerColor = DmsDialogSurface,
+            shape = RoundedCornerShape(18.dp),
             title = { Text("Change Vault PIN", style = MaterialTheme.typography.titleLarge, color = DmsTextPrimary) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -720,8 +728,8 @@ fun SettingsScreen(
 
         AlertDialog(
             onDismissRequest = { showDuressPinDialog = false },
-            containerColor = DmsSurfaceElevated,
-            shape = RoundedCornerShape(16.dp),
+            containerColor = DmsDialogSurface,
+            shape = RoundedCornerShape(18.dp),
             title = { Text("Set Duress PIN", style = MaterialTheme.typography.titleLarge, color = DmsTextPrimary) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -816,8 +824,8 @@ fun SettingsScreen(
     if (showConfirmSilentEraseDialog) {
         AlertDialog(
             onDismissRequest = { showConfirmSilentEraseDialog = false },
-            containerColor = DmsSurfaceElevated,
-            shape = RoundedCornerShape(16.dp),
+            containerColor = DmsDialogSurface,
+            shape = RoundedCornerShape(18.dp),
             title = { Text("Switch Duress PIN to Silent Wipe?", color = DmsCrimson, style = MaterialTheme.typography.titleLarge) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -893,8 +901,8 @@ fun SettingsScreen(
     if (showRotateKeyDialog) {
         AlertDialog(
             onDismissRequest = { showRotateKeyDialog = false },
-            containerColor = DmsSurfaceElevated,
-            shape = RoundedCornerShape(16.dp),
+            containerColor = DmsDialogSurface,
+            shape = RoundedCornerShape(18.dp),
             title = { Text("Rotate Encryption Key?", style = MaterialTheme.typography.titleLarge, color = DmsTextPrimary) },
             text = {
                 Text(
@@ -924,8 +932,8 @@ fun SettingsScreen(
     if (showWipeDialog) {
         AlertDialog(
             onDismissRequest = { showWipeDialog = false },
-            containerColor = DmsSurfaceElevated,
-            shape = RoundedCornerShape(16.dp),
+            containerColor = DmsDialogSurface,
+            shape = RoundedCornerShape(18.dp),
             title = { Text("Factory Reset Phone?", color = DmsCrimson, style = MaterialTheme.typography.titleLarge) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -975,16 +983,31 @@ private fun DuressModeOptionCard(
     onClick: () -> Unit,
     testTag: String
 ) {
-    val borderColor = if (selected) accentColor.copy(alpha = 0.65f) else DmsHairline
-    val bgColor = if (selected) accentColor.copy(alpha = 0.09f) else DmsSurfaceRecessed
+    val interactionSource = remember { MutableInteractionSource() }
+    val borderColor by animateColorAsState(
+        targetValue = if (selected) accentColor.copy(alpha = 0.65f) else DmsHairline,
+        animationSpec = tween(durationMillis = 200),
+        label = "duress_card_border"
+    )
+    val bgColor by animateColorAsState(
+        targetValue = if (selected) accentColor.copy(alpha = 0.12f) else DmsSurfaceRecessed.copy(alpha = 0.72f),
+        animationSpec = tween(durationMillis = 200),
+        label = "duress_card_bg"
+    )
+    val cardShape = RoundedCornerShape(14.dp)
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = 48.dp)
-            .clip(RoundedCornerShape(12.dp))
+            .spatialPressScale(interactionSource, pressedScale = 0.985f)
+            .clip(cardShape)
             .background(bgColor)
-            .border(1.dp, borderColor, RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
+            .border(1.dp, borderColor, cardShape)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick
+            )
             .padding(12.dp)
             .testTag(testTag),
         verticalArrangement = Arrangement.spacedBy(4.dp)

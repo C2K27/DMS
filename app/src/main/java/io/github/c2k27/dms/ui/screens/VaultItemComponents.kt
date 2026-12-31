@@ -1,10 +1,13 @@
 package io.github.c2k27.dms.ui.screens
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -68,16 +71,18 @@ import io.github.c2k27.dms.ui.components.DmsPrimaryButton
 import io.github.c2k27.dms.ui.components.DmsSecondaryButton
 import io.github.c2k27.dms.ui.components.StatusBadge
 import io.github.c2k27.dms.ui.components.dmsTextFieldColors
+import io.github.c2k27.dms.ui.components.spatialPressScale
 import io.github.c2k27.dms.ui.theme.DmsCrimson
+import io.github.c2k27.dms.ui.theme.DmsDialogSurface
 import io.github.c2k27.dms.ui.theme.DmsEmerald
 import io.github.c2k27.dms.ui.theme.DmsHairline
-import io.github.c2k27.dms.ui.theme.DmsSurfaceElevated
 import io.github.c2k27.dms.ui.theme.DmsSurfaceRecessed
 import io.github.c2k27.dms.ui.theme.DmsTextMuted
 import io.github.c2k27.dms.ui.theme.DmsTextPrimary
 import io.github.c2k27.dms.ui.theme.DmsTextSecondary
 import io.github.c2k27.dms.ui.theme.IbmPlexMonoFontFamily
 import io.github.c2k27.dms.ui.theme.IbmPlexSansFontFamily
+import androidx.compose.ui.graphics.Color
 
 @Composable
 internal fun PendingSharesCard(
@@ -386,27 +391,31 @@ internal fun VaultItemRow(
         else -> Icons.AutoMirrored.Outlined.InsertDriveFile
     }
 
-    val containerModifier = if (selectionMode && isSelected) {
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(DmsEmerald.copy(alpha = 0.08f))
-            .border(1.dp, DmsEmerald.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
-            .combinedClickable(
-                onClick = onToggleSelect,
-                onLongClick = onToggleSelect
-            )
-            .padding(10.dp)
-    } else {
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .combinedClickable(
-                onClick = { if (selectionMode) onToggleSelect() else onPreview() },
-                onLongClick = onLongPressSelect
-            )
-            .padding(vertical = 2.dp)
-    }
+    val rowInteraction = remember { MutableInteractionSource() }
+    val selectedBg by animateColorAsState(
+        targetValue = if (selectionMode && isSelected) DmsEmerald.copy(alpha = 0.14f) else Color.Transparent,
+        animationSpec = tween(durationMillis = 200),
+        label = "vault_row_bg"
+    )
+    val selectedBorder by animateColorAsState(
+        targetValue = if (selectionMode && isSelected) DmsEmerald.copy(alpha = 0.55f) else Color.Transparent,
+        animationSpec = tween(durationMillis = 200),
+        label = "vault_row_border"
+    )
+    val rowShape = RoundedCornerShape(12.dp)
+    val containerModifier = Modifier
+        .fillMaxWidth()
+        .spatialPressScale(rowInteraction, pressedScale = 0.99f)
+        .clip(rowShape)
+        .background(selectedBg)
+        .border(1.dp, selectedBorder, rowShape)
+        .combinedClickable(
+            interactionSource = rowInteraction,
+            indication = null,
+            onClick = { if (selectionMode) onToggleSelect() else onPreview() },
+            onLongClick = { if (selectionMode) onToggleSelect() else onLongPressSelect() }
+        )
+        .padding(if (selectionMode && isSelected) 10.dp else 2.dp)
 
     Column(
         modifier = containerModifier.testTag("vault_item_row_${item.entity.opaqueAlias}")
@@ -581,8 +590,8 @@ internal fun EditVaultItemMetadataDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = DmsSurfaceElevated,
-        shape = RoundedCornerShape(16.dp),
+        containerColor = DmsDialogSurface,
+        shape = RoundedCornerShape(18.dp),
         title = {
             Text(
                 text = "Rename & Organize",
@@ -698,8 +707,8 @@ internal fun BulkMoveFolderDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = DmsSurfaceElevated,
-        shape = RoundedCornerShape(16.dp),
+        containerColor = DmsDialogSurface,
+        shape = RoundedCornerShape(18.dp),
         title = {
             Text(
                 text = "Move $selectedCount Item(s)",
@@ -779,8 +788,8 @@ internal fun BulkAddTagsDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = DmsSurfaceElevated,
-        shape = RoundedCornerShape(16.dp),
+        containerColor = DmsDialogSurface,
+        shape = RoundedCornerShape(18.dp),
         title = {
             Text(
                 text = "Tag $selectedCount Item(s)",
@@ -838,8 +847,8 @@ internal fun BulkEraseConfirmDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = DmsSurfaceElevated,
-        shape = RoundedCornerShape(16.dp),
+        containerColor = DmsDialogSurface,
+        shape = RoundedCornerShape(18.dp),
         title = {
             Text(
                 text = "Delete $selectedCount Item(s) Permanently?",

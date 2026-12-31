@@ -1,15 +1,18 @@
 package io.github.c2k27.dms.ui.screens
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -83,12 +86,14 @@ import io.github.c2k27.dms.ui.components.DmsToggleRow
 import io.github.c2k27.dms.ui.components.StatusBadge
 import io.github.c2k27.dms.ui.components.UsbConnectWipeSection
 import io.github.c2k27.dms.ui.components.dmsTextFieldColors
+import io.github.c2k27.dms.ui.components.spatialGlass
+import io.github.c2k27.dms.ui.components.spatialPressScale
 import io.github.c2k27.dms.ui.theme.DmsAmber
 import io.github.c2k27.dms.ui.theme.DmsCrimson
 import io.github.c2k27.dms.ui.theme.DmsCrimsonBg
+import io.github.c2k27.dms.ui.theme.DmsDialogSurface
 import io.github.c2k27.dms.ui.theme.DmsEmerald
 import io.github.c2k27.dms.ui.theme.DmsHairline
-import io.github.c2k27.dms.ui.theme.DmsSurfaceElevated
 import io.github.c2k27.dms.ui.theme.DmsTextMuted
 import io.github.c2k27.dms.ui.theme.DmsTextPrimary
 import io.github.c2k27.dms.ui.theme.DmsTextSecondary
@@ -192,11 +197,19 @@ fun ProtectionScreen(
                             color = DmsTextMuted
                         )
                         Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = postureTitle,
-                            style = MaterialTheme.typography.displaySmall,
-                            color = DmsTextPrimary
-                        )
+                        AnimatedContent(
+                            targetState = postureTitle,
+                            transitionSpec = {
+                                fadeIn(tween(220)) togetherWith fadeOut(tween(150))
+                            },
+                            label = "posture_title_transition"
+                        ) { title ->
+                            Text(
+                                text = title,
+                                style = MaterialTheme.typography.displaySmall,
+                                color = DmsTextPrimary
+                            )
+                        }
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
                             text = "100% offline protection. Nothing ever leaves this phone.",
@@ -340,14 +353,21 @@ fun ProtectionScreen(
                     iconTint = DmsCrimson
                 )
                 DmsCard {
+                    val panicInteraction = remember { MutableInteractionSource() }
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .defaultMinSize(minHeight = 64.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(DmsCrimsonBg)
-                            .border(0.75.dp, DmsCrimson.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                            .spatialPressScale(panicInteraction, pressedScale = 0.985f)
+                            .spatialGlass(
+                                shape = RoundedCornerShape(14.dp),
+                                containerColor = DmsCrimsonBg,
+                                rimColor = DmsCrimson,
+                                elevation = 8.dp
+                            )
                             .combinedClickable(
+                                interactionSource = panicInteraction,
+                                indication = null,
                                 onClick = {
                                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                     onPanicTapLevel1()
@@ -787,7 +807,7 @@ fun ProtectionScreen(
     if (showEraseConfirmDialog) {
         AlertDialog(
             onDismissRequest = { showEraseConfirmDialog = false },
-            containerColor = DmsSurfaceElevated,
+            containerColor = DmsDialogSurface,
             titleContentColor = DmsCrimson,
             textContentColor = DmsTextPrimary,
             shape = RoundedCornerShape(16.dp),
@@ -850,7 +870,7 @@ fun ProtectionScreen(
     if (showArmAutoEraseDialog) {
         AlertDialog(
             onDismissRequest = { showArmAutoEraseDialog = false },
-            containerColor = DmsSurfaceElevated,
+            containerColor = DmsDialogSurface,
             shape = RoundedCornerShape(16.dp),
             title = {
                 Text(
@@ -903,7 +923,7 @@ fun ProtectionScreen(
         }
         AlertDialog(
             onDismissRequest = { customTimerTarget = null },
-            containerColor = DmsSurfaceElevated,
+            containerColor = DmsDialogSurface,
             shape = RoundedCornerShape(16.dp),
             title = {
                 Text(text = title, style = MaterialTheme.typography.titleLarge, color = DmsTextPrimary)
