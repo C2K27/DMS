@@ -41,10 +41,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.c2k27.dms.core.storage.ProtectionStatus
-import io.github.c2k27.dms.ui.theme.DmsAmber
 import io.github.c2k27.dms.ui.theme.DmsBackground
 import io.github.c2k27.dms.ui.theme.DmsCrimson
-import io.github.c2k27.dms.ui.theme.DmsEmerald
 import io.github.c2k27.dms.ui.theme.DmsGlassMidSheen
 import io.github.c2k27.dms.ui.theme.DmsGlassRimBright
 import io.github.c2k27.dms.ui.theme.DmsGlassRimSoft
@@ -65,9 +63,9 @@ fun SpatialBackdrop(
 ) {
     val postureTint by animateColorAsState(
         targetValue = when (status) {
-            ProtectionStatus.ARMED -> DmsEmerald.copy(alpha = 0.16f)
-            ProtectionStatus.LOCKED -> DmsAmber.copy(alpha = 0.14f)
-            ProtectionStatus.ATTENTION -> DmsCrimson.copy(alpha = 0.20f)
+            ProtectionStatus.ARMED -> DmsLogoIndigo.copy(alpha = 0.16f)
+            ProtectionStatus.LOCKED -> DmsLogoViolet.copy(alpha = 0.12f)
+            ProtectionStatus.ATTENTION -> DmsCrimson.copy(alpha = 0.18f)
         },
         animationSpec = tween(durationMillis = 700, easing = FastOutSlowInEasing),
         label = "spatial_posture_tint"

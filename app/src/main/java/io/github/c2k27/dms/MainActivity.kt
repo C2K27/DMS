@@ -948,7 +948,7 @@ private fun FloatingGlassTopBar(
                     }
                     Spacer(modifier = Modifier.width(4.dp))
                 } else {
-                    DmsLogoMark(size = 26.dp)
+                    DmsLogoMark(size = 28.dp)
                     Spacer(modifier = Modifier.width(10.dp))
                 }
                 AnimatedContent(

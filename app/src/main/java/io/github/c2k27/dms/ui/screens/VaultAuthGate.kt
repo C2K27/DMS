@@ -136,7 +136,7 @@ internal fun VaultAuthGate(
                             .testTag("vault_lock_logo_stealth_target"),
                         contentAlignment = Alignment.Center
                     ) {
-                        DmsLogoMark(size = 46.dp)
+                        DmsLogoMark(size = 52.dp)
                     }
 
                     Spacer(modifier = Modifier.height(6.dp))

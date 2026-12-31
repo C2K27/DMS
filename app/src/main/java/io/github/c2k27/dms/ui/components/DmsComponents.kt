@@ -1,14 +1,9 @@
 package io.github.c2k27.dms.ui.components
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.EaseInOutSine
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -355,64 +350,57 @@ fun StatusBadge(
     tone: BadgeTone,
     modifier: Modifier = Modifier
 ) {
-    val (fg, bg) = when (tone) {
-        BadgeTone.EMERALD -> DmsEmerald to DmsEmeraldBg
-        BadgeTone.AMBER -> DmsAmber to DmsAmberBg
-        BadgeTone.CRIMSON -> DmsCrimson to DmsCrimsonBg
-        BadgeTone.NEUTRAL -> DmsTextSecondary to DmsSlateBg
+    val fg = when (tone) {
+        BadgeTone.EMERALD -> DmsTextPrimary
+        BadgeTone.AMBER -> DmsTextSecondary
+        BadgeTone.CRIMSON -> DmsCrimson
+        BadgeTone.NEUTRAL -> DmsTextMuted
     }
+    val bg = when (tone) {
+        BadgeTone.EMERALD -> Color.White.copy(alpha = 0.09f)
+        BadgeTone.AMBER -> Color.White.copy(alpha = 0.05f)
+        BadgeTone.CRIMSON -> DmsCrimsonBg
+        BadgeTone.NEUTRAL -> Color.White.copy(alpha = 0.04f)
+    }
+    val border = when (tone) {
+        BadgeTone.EMERALD -> Color.White.copy(alpha = 0.17f)
+        BadgeTone.AMBER -> Color.White.copy(alpha = 0.11f)
+        BadgeTone.CRIMSON -> DmsCrimson.copy(alpha = 0.34f)
+        BadgeTone.NEUTRAL -> Color.White.copy(alpha = 0.08f)
+    }
+
     val animatedFg by animateColorAsState(
         targetValue = fg,
-        animationSpec = tween(durationMillis = 280),
+        animationSpec = tween(durationMillis = 240),
         label = "badge_fg"
     )
     val animatedBg by animateColorAsState(
         targetValue = bg,
-        animationSpec = tween(durationMillis = 280),
+        animationSpec = tween(durationMillis = 240),
         label = "badge_bg"
     )
-
-    val shouldPulse = tone == BadgeTone.EMERALD || tone == BadgeTone.CRIMSON
-    val pulseAlpha = if (shouldPulse) {
-        val pulse = rememberInfiniteTransition(label = "status_dot_pulse")
-        val value by pulse.animateFloat(
-            initialValue = 0.55f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 1600, easing = EaseInOutSine),
-                repeatMode = RepeatMode.Reverse
-            ),
-            label = "status_dot_alpha"
-        )
-        value
-    } else {
-        1f
-    }
+    val animatedBorder by animateColorAsState(
+        targetValue = border,
+        animationSpec = tween(durationMillis = 240),
+        label = "badge_border"
+    )
 
     val shape = RoundedCornerShape(8.dp)
-    Row(
+    Box(
         modifier = modifier
             .clip(shape)
             .background(animatedBg)
-            .border(0.85.dp, animatedFg.copy(alpha = 0.36f), shape)
+            .border(0.75.dp, animatedBorder, shape)
             .padding(horizontal = 9.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp)
+        contentAlignment = Alignment.Center
     ) {
-        Box(
-            modifier = Modifier
-                .size(5.5.dp)
-                .graphicsLayer { alpha = pulseAlpha }
-                .clip(CircleShape)
-                .background(animatedFg)
-        )
         Text(
             text = text,
             color = animatedFg,
             fontFamily = IbmPlexMonoFontFamily,
             fontWeight = FontWeight.Medium,
             fontSize = 10.sp,
-            letterSpacing = 0.7.sp,
+            letterSpacing = 0.8.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
